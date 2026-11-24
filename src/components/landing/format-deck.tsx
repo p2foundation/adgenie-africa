@@ -31,6 +31,15 @@ export function FormatDeck({
     Math.max(0, FRAMES.findIndex((frame) => frame.id === value))
   );
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Sync the internal index when the parent drives `value` (e.g. auto-tour).
+  // Render-time adjustment per https://react.dev/learn/you-might-not-need-an-effect
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
+    const next = Math.max(0, FRAMES.findIndex((frame) => frame.id === value));
+    if (next !== index) setIndex(next);
+  }
   const x = useMotionValue(0);
   const reduced = useReducedMotion();
 

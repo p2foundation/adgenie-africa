@@ -68,6 +68,33 @@ const item = {
 const TOUR_ORDER: AdFormat[] = ["4:5", "1:1", "9:16"];
 const TOUR_MS = 5200;
 
+interface Narrative {
+  format: AdFormat;
+  label: string;
+  description: string;
+}
+
+const NARRATIVES: Narrative[] = [
+  {
+    format: "4:5",
+    label: "Feed Post · 4:5",
+    description:
+      "Your product hero shot, big and bold. Perfect for the Instagram feed — scroll-stopping visuals with your price and CTA drawn by code.",
+  },
+  {
+    format: "1:1",
+    label: "Catalogue Square · 1:1",
+    description:
+      "Clean, consistent grid-ready creative. One square format that works everywhere — from your catalogue to WhatsApp Status.",
+  },
+  {
+    format: "9:16",
+    label: "Story & Reel · 9:16",
+    description:
+      "Vertical video that stops the scroll. Full-screen story format with burned-in captions and your WhatsApp button front and centre.",
+  },
+];
+
 /** Cursor magnet for the primary action: a few pixels of pull, spring back. */
 function Magnetic({ children }: { children: React.ReactNode }) {
   const reduced = useReducedMotion();
@@ -163,7 +190,7 @@ export function HeroSection() {
   }
 
   return (
-    <section className="relative overflow-hidden">
+    <section className="relative overflow-x-clip">
       {/* Shader background over a CSS gradient that doubles as its fallback */}
       <div className="shader-fallback absolute inset-0">
         <HeroShader className="absolute inset-0 h-full w-full" />
@@ -171,9 +198,9 @@ export function HeroSection() {
         <div className="absolute inset-0 bg-gradient-to-b from-[#06051a]/40 via-transparent to-[#060810]" />
       </div>
 
-      <div className="relative z-10 mx-auto grid max-w-6xl gap-12 px-4 pb-14 pt-24 sm:pt-28 lg:grid-cols-[minmax(0,1.15fr)_minmax(400px,0.95fr)] lg:items-center lg:gap-6 lg:pb-20 lg:pt-32">
-        {/* Copy column */}
-        <motion.div variants={container} initial="hidden" animate="show">
+      <div className="relative z-10 mx-auto grid max-w-6xl gap-12 px-4 pb-14 pt-24 sm:pt-28 lg:grid-cols-[minmax(0,1.15fr)_minmax(400px,0.95fr)] lg:items-start lg:gap-6 lg:pb-20 lg:pt-32">
+        {/* Copy column — sticky so it stays anchored while the demo plays */}
+        <motion.div variants={container} initial="hidden" animate="show" className="lg:sticky lg:top-28 lg:self-start">
           <motion.div variants={item} className="mb-6 inline-flex">
             <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/25 bg-black/30 px-4 py-2 text-sm font-medium text-amber-300 backdrop-blur-md">
               <Sparkles className="h-3.5 w-3.5" />
@@ -199,6 +226,33 @@ export function HeroSection() {
             files with your WhatsApp button. You approve the price before
             anything is generated.
           </motion.p>
+
+          {/* Narrative block — changes in sync with the demo, shares one grid cell
+              so all variants reserve the same height and nothing below shifts. */}
+          <motion.div variants={item} className="mt-5">
+            <div className="grid">
+              {NARRATIVES.map((narrative) => {
+                const active = format === narrative.format;
+                return (
+                  <motion.div
+                    key={narrative.format}
+                    initial={false}
+                    animate={active ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
+                    transition={{ duration: 0.35, ease: "easeOut" }}
+                    aria-hidden={!active}
+                    className={`col-start-1 row-start-1 ${active ? "" : "pointer-events-none"}`}
+                  >
+                    <p className="text-sm font-medium text-amber-300/90">
+                      {narrative.label}
+                    </p>
+                    <p className="mt-1 text-sm leading-relaxed text-white/55">
+                      {narrative.description}
+                    </p>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </motion.div>
 
           <motion.div
             variants={item}
@@ -245,7 +299,8 @@ export function HeroSection() {
           </motion.div>
         </motion.div>
 
-        {/* Demo column */}
+        {/* Demo column — fixed-height viewport so the outer box never changes
+            height when the 3D stage morphs between formats. */}
         <motion.div
           initial={{ opacity: 0, y: 40, rotate: 2 }}
           animate={{ opacity: 1, y: 0, rotate: 0 }}
@@ -253,6 +308,9 @@ export function HeroSection() {
           className="relative mx-auto w-full max-w-[320px] sm:max-w-[340px] lg:mx-0 lg:max-w-[440px]"
           style={{ perspective: 1200 }}
         >
+          {/* Fixed-height stage: sized for the tallest format (9:16) so the
+              outer box never changes height as the demo morphs. */}
+          <div className="relative flex h-[580px] w-full items-center justify-center lg:h-[680px]">
           <motion.div
             className={`group/stage relative mx-auto w-full transition-[max-width] duration-500 ease-out motion-reduce:transition-none ${
               format === "9:16" ? "lg:max-w-[360px]" : ""
@@ -320,6 +378,7 @@ export function HeroSection() {
               <div className="absolute -bottom-6 left-1/2 h-16 w-2/3 -translate-x-1/2 rounded-full bg-amber-500/20 blur-3xl" />
             </div>
           </motion.div>
+          </div>{/* end fixed-height stage */}
 
           <div className="mt-5">
             <FormatDeck value={format} onChange={chooseFormat} />
