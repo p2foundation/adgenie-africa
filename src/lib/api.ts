@@ -1041,6 +1041,17 @@ export function apiBlobCached(path: string): Promise<Blob | null> {
   return pending;
 }
 
+/** Export every byte of data the account holds: profile, brand kit, campaigns,
+ *  generations, assets, payments and the consent log. */
+export async function exportAccountData(): Promise<unknown> {
+  return api("/account/export");
+}
+
+/** Delete the account. Requires the current password. */
+export async function deleteMyAccount(password: string): Promise<{ deleted: boolean }> {
+  return api("/account", { method: "DELETE", body: { password } });
+}
+
 /** The verification token the API hands back in development only. */
 export function tokenFromVerificationUrl(url: string | undefined): string | null {
   if (!url) return null;

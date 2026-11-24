@@ -9,6 +9,7 @@ import { ProfileForm } from "@/components/settings/profile-form";
 import { BrandKitForm } from "@/components/settings/brand-kit-form";
 import { PasswordForm } from "@/components/settings/password-form";
 import { PushSettings } from "@/components/settings/push-settings";
+import { DataAndPrivacy } from "@/components/settings/data-and-privacy";
 import { SettingsChrome } from "@/components/settings/settings-chrome";
 import { formatDate } from "@/lib/format";
 import {
@@ -135,6 +136,7 @@ export default async function SettingsPage({
             }
           }
         />
+        <DataAndPrivacy />
 
         <section
             id="billing"
