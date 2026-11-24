@@ -89,7 +89,10 @@ export function CheckoutBoard({
   initialPlanCode,
 }: Props) {
   const router = useRouter();
-  const [openPlan, setOpenPlan] = useState<CheckoutPlan | null>(null);
+  const [openPlan, setOpenPlan] = useState<CheckoutPlan | null>(() => {
+    if (!initialPlanCode) return null;
+    return plans.find((p) => p.code === initialPlanCode) ?? null;
+  });
   const [tender, setTender] = useState<PaymentTenderId>("mobile_money");
   const [msisdn, setMsisdn] = useState("");
   const [firstName, setFirstName] = useState(defaults.firstName);
@@ -294,12 +297,6 @@ export function CheckoutBoard({
     resumeHandled.current = resumePaymentId;
     void resumePayment(resumePaymentId);
   }, [resumePaymentId, resumePayment]);
-
-  useEffect(() => {
-    if (!initialPlanCode || resumePaymentId || openPlan) return;
-    const plan = plans.find((p) => p.code === initialPlanCode);
-    if (plan) open(plan);
-  }, [initialPlanCode, plans, resumePaymentId, openPlan]);
 
   // Poll while the customer is on the screen; pause in a background tab and
   // resume immediately when they come back.
