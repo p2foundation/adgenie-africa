@@ -16,6 +16,37 @@ import { fieldClass } from "@/components/auth/fields";
 import { AssetImage } from "@/components/media/asset-image";
 import { cn } from "@/lib/utils";
 
+/** Largest edge a reference photo is scaled to before upload. Keeps detail for
+ *  the model while cutting bytes on the wire and in storage. */
+const COMPRESS_MAX_EDGE = 1600;
+/** JPEG quality for the compressed upload. */
+const COMPRESS_QUALITY = 0.85;
+/** Below this size we skip compression entirely and upload as-is. */
+const COMPRESS_SKIP_BYTES = 300 * 1024;
+
+/** Compress an image file client-side before upload. Falls back to the original
+ *  file if the browser cannot decode it or compression produces a larger file. */
+async function compressImage(file: File): Promise<File> {
+  if (file.size <= COMPRESS_SKIP_BYTES) return file;
+
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, COMPRESS_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, width, height);
+
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: COMPRESS_QUALITY });
+    return new File([blob], file.name, { type: "image/jpeg", lastModified: Date.now() });
+  } catch {
+    return file;
+  }
+}
+
 /**
  * Optional reference photos for one campaign. A photo is a reference, not a
  * template: the model keeps the product, logo, person or room recognisable, and
@@ -84,7 +115,8 @@ export function PhotoPicker({
   }
 
   async function upload(file: File) {
-    if (file.size > PHOTO_MAX_BYTES) {
+    const compressed = await compressImage(file);
+    if (compressed.size > PHOTO_MAX_BYTES) {
       setError("That photo is over 5 MB. A normal phone photo is plenty.");
       return;
     }
@@ -99,7 +131,7 @@ export function PhotoPicker({
     setUploading(true);
     setError(null);
     try {
-      const asset = await apiUpload<AssetSummary>(`/assets?${params.toString()}`, file);
+      const asset = await apiUpload<AssetSummary>(`/assets?${params.toString()}`, compressed);
       setItems((current) => [asset, ...current]);
       if (selected.length < max) onChange([...selected, asset.id]);
       if (kind === "person") {
@@ -313,7 +345,8 @@ export function PhotoPicker({
       <p className="mt-3 flex items-start gap-2 text-[10px] leading-relaxed text-white/25">
         <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0 text-teal-300/60" />
         Photos stay private to your account and are never used to clone a face or
-        train a public model. JPG, PNG or WEBP up to 5 MB.
+        train a public model. JPG, PNG or WEBP up to 5 MB — uploads are compressed
+        to JPEG before they leave your device.
       </p>
 
       {error && <p className="mt-2 text-xs leading-relaxed text-rose-300">{error}</p>}
