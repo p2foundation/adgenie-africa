@@ -2,6 +2,20 @@
   "name": "@adgenie/web",
   "version": "0.0.1",
   "private": true,
+  "description": "AdGenie Africa web studio (Next.js 16) — agentic AI ad and social media content generator for TikTok, Instagram, Facebook, and WhatsApp in English, French, Twi, and Ga.",
+  "keywords": [
+    "adgenie",
+    "adgenie-africa",
+    "ai-ads",
+    "social-media",
+    "tiktok",
+    "instagram",
+    "facebook",
+    "whatsapp",
+    "nextjs"
+  ],
+  "author": "Hanson Peprah",
+  "license": "UNLICENSED",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
