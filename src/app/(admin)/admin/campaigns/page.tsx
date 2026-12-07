@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AlertTriangle, Search, X } from "lucide-react";
+import { AlertTriangle, Languages, Search, X } from "lucide-react";
 import { CampaignStatusPill } from "@/components/admin/status-pills";
 import { Pager } from "@/components/pagination/pager";
 import { readAdminCampaigns, readSession } from "@/lib/session";
@@ -22,7 +22,7 @@ const STATUS_FILTERS = [
 export default async function AdminCampaignsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ query?: string; status?: string; health?: string; page?: string }>;
+  searchParams: Promise<{ query?: string; status?: string; health?: string; review?: string; page?: string }>;
 }) {
   const session = await readSession();
   if (!session) redirect("/sign-in");
@@ -33,21 +33,23 @@ export default async function AdminCampaignsPage({
     ? (params.status ?? "")
     : "";
   const health = params.health === "failed" ? "failed" : "";
+  const review = params.review === "pending" ? "pending" : "";
   const requestedPage = Number.parseInt(params.page ?? "1", 10);
   const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
-  const data = await readAdminCampaigns({ query, status, health, page });
+  const data = await readAdminCampaigns({ query, status, health, review, page });
   if (!data) redirect("/dashboard");
 
-  function filterHref(nextStatus: string, nextHealth: string) {
+  function filterHref(nextStatus: string, nextHealth: string, nextReview: string) {
     const search = new URLSearchParams();
     if (query) search.set("query", query);
     if (nextStatus) search.set("status", nextStatus);
     if (nextHealth) search.set("health", nextHealth);
+    if (nextReview) search.set("review", nextReview);
     return search.size > 0 ? `/admin/campaigns?${search.toString()}` : "/admin/campaigns";
   }
 
-  const filtered = Boolean(query || status || health);
+  const filtered = Boolean(query || status || health || review);
 
   return (
     <div className="shell-wide space-y-6">
@@ -73,6 +75,7 @@ export default async function AdminCampaignsPage({
           <form action="/admin/campaigns" method="get" className="flex min-w-0 flex-1 items-center gap-2">
             {status && <input type="hidden" name="status" value={status} />}
             {health && <input type="hidden" name="health" value={health} />}
+            {review && <input type="hidden" name="review" value={review} />}
             <label htmlFor="campaign-search" className="sr-only">
               Search campaigns by title, brief, creator or email
             </label>
@@ -96,7 +99,7 @@ export default async function AdminCampaignsPage({
             </button>
             {query && (
               <Link
-                href={filterHref(status, health)}
+                href={filterHref(status, health, review)}
                 aria-label="Clear search"
                 className="rounded-xl border border-white/10 p-2.5 text-white/35 transition-colors hover:text-white/70 touch-target"
               >
@@ -106,7 +109,7 @@ export default async function AdminCampaignsPage({
           </form>
 
           <Link
-            href={filterHref(status, health === "failed" ? "" : "failed")}
+            href={filterHref(status, health === "failed" ? "" : "failed", review)}
             aria-pressed={health === "failed"}
             className={
               health === "failed"
@@ -117,6 +120,19 @@ export default async function AdminCampaignsPage({
             <AlertTriangle className="h-3.5 w-3.5" />
             Had failures
           </Link>
+
+          <Link
+            href={filterHref(status, health, review === "pending" ? "" : "pending")}
+            aria-pressed={review === "pending"}
+            className={
+              review === "pending"
+                ? "inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-200 touch-target"
+                : "inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-[11px] font-medium text-white/40 transition-colors hover:border-amber-400/25 hover:text-amber-200 touch-target"
+            }
+          >
+            <Languages className="h-3.5 w-3.5" />
+            Copy review
+          </Link>
         </div>
 
         <nav aria-label="Filter by status" className="no-scrollbar flex gap-1.5 overflow-x-auto">
@@ -125,7 +141,7 @@ export default async function AdminCampaignsPage({
             return (
               <Link
                 key={filter.value || "all"}
-                href={filterHref(filter.value, health)}
+                href={filterHref(filter.value, health, review)}
                 aria-current={current ? "true" : undefined}
                 className={
                   current
@@ -192,6 +208,11 @@ export default async function AdminCampaignsPage({
                     </td>
                     <td className="px-4 py-3.5">
                       <CampaignStatusPill status={campaign.status} />
+                      {campaign.copyReviewPending && (
+                        <p className="mt-1 inline-flex items-center gap-1 rounded-md border border-amber-400/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+                          Copy review
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <p className="tabular-nums text-xs text-white/55">

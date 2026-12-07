@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { DetailChrome, type DetailSection } from "@/components/admin/detail-chrome";
 import { CampaignStatusPill } from "@/components/admin/status-pills";
+import { CopyReviewDecision } from "@/components/admin/copy-review";
 import { Pager } from "@/components/pagination/pager";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { readAdminCampaign, readSession } from "@/lib/session";
@@ -16,6 +17,7 @@ const SECTIONS: DetailSection[] = [
   { id: "outputs", label: "Outputs", icon: "outputs" },
   { id: "runs", label: "Agent runs", icon: "runs" },
   { id: "flags", label: "Flags", icon: "flags" },
+  { id: "copy-review", label: "Copy review", icon: "review" },
 ];
 
 const GENERATION_LABELS: Record<string, string> = {
@@ -143,6 +145,7 @@ export default async function AdminCampaignDetailPage({
       ? Math.min(100, Math.round((campaign.creditsSpent / campaign.creditBudget) * 100))
       : 0;
   const openFlags = campaign.openFlags;
+  const copyReview = campaign.copyReview;
 
   return (
     <div className="shell-wide space-y-6">
@@ -509,6 +512,58 @@ export default async function AdminCampaignDetailPage({
             hash="flags"
             className="mt-3 rounded-xl border border-white/6"
           />
+        </Panel>
+
+        <Panel
+          id="copy-review"
+          title="Copy review"
+          aside={
+            copyReview?.pending ? (
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                Awaiting sign-off
+              </span>
+            ) : null
+          }
+        >
+          {!copyReview?.required ? (
+            <Empty>
+              This campaign is not in a review-gated language — only Twi and Ga
+              copy needs a staff sign-off while those voices are in beta.
+            </Empty>
+          ) : (
+            <div className="grid gap-6 md:grid-cols-[1fr_260px]">
+              <dl className="min-w-0 space-y-3">
+                <div>
+                  <dt className="text-[10px] uppercase tracking-wide text-white/30">Headline</dt>
+                  <dd className="mt-1 text-sm text-white/85">{copyReview.copy?.headline || "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase tracking-wide text-white/30">Hook</dt>
+                  <dd className="mt-1 text-sm text-white/70">{copyReview.copy?.hook || "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase tracking-wide text-white/30">Call to action</dt>
+                  <dd className="mt-1 text-sm text-white/70">{copyReview.copy?.cta || "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase tracking-wide text-white/30">Alt text</dt>
+                  <dd className="mt-1 text-sm text-white/70">{copyReview.copy?.alt || "—"}</dd>
+                </div>
+                {copyReview.reviewedAt && (
+                  <p className="pt-1 text-[10px] text-white/25" title={formatDateTime(copyReview.reviewedAt)}>
+                    Signed off {formatRelative(copyReview.reviewedAt)}
+                  </p>
+                )}
+              </dl>
+              <div className="min-w-0">
+                <CopyReviewDecision
+                  campaignId={campaign.id}
+                  pending={copyReview.pending}
+                  reviewerEmail={copyReview.reviewerEmail}
+                />
+              </div>
+            </div>
+          )}
         </Panel>
       </DetailChrome>
     </div>

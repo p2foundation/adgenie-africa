@@ -7,6 +7,7 @@ import {
   Flag,
   History,
   IdCard,
+  Languages,
   Layers,
   Megaphone,
   Receipt,
@@ -27,7 +28,8 @@ export type DetailIcon =
   | "brief"
   | "outputs"
   | "runs"
-  | "flags";
+  | "flags"
+  | "review";
 
 const ICONS: Record<DetailIcon, LucideIcon> = {
   identity: IdCard,
@@ -40,6 +42,7 @@ const ICONS: Record<DetailIcon, LucideIcon> = {
   outputs: Layers,
   runs: Cpu,
   flags: Flag,
+  review: Languages,
 };
 
 export interface DetailSection {

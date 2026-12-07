@@ -185,12 +185,14 @@ export function readAdminUser(
 export function readAdminCampaigns(params: {
   status?: string;
   health?: string;
+  review?: string;
   query?: string;
   page?: number;
 }) {
   const search = new URLSearchParams();
   if (params.status) search.set("status", params.status);
   if (params.health) search.set("health", params.health);
+  if (params.review) search.set("review", params.review);
   if (params.query) search.set("query", params.query);
   search.set("page", String(params.page ?? 1));
   return withSession<AdminCampaignsPage>(`/admin/campaigns?${search.toString()}`);

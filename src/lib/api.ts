@@ -481,9 +481,23 @@ export interface AdminCampaign {
   updatedAt: string;
   generations: number;
   failedGenerations: number;
+  copyReviewPending?: boolean;
 }
 
 export type AdminCampaignsPage = Page<AdminCampaign>;
+
+export interface AdminCopyReview {
+  required: boolean;
+  pending: boolean;
+  reviewedAt: string | null;
+  reviewerEmail: string | null;
+  copy: {
+    headline?: string;
+    hook?: string;
+    cta?: string;
+    alt?: string;
+  } | null;
+}
 
 export interface AdminCampaignDetail {
   campaign: {
@@ -504,6 +518,7 @@ export interface AdminCampaignDetail {
     updatedAt: string;
     failedGenerations: number;
     openFlags: number;
+    copyReview?: AdminCopyReview;
   };
   generations: Page<{
     id: string;
