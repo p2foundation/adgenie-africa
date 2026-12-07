@@ -1,0 +1,272 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  FileText,
+  Loader2,
+  X,
+} from "lucide-react";
+import { PrivateImage } from "@/components/media/private-image";
+import { PrivateVideo } from "@/components/media/private-video";
+import { apiBlob, type CreativeSet, type CreativeSetAsset } from "@/lib/api";
+import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+function assetLabel(asset: CreativeSetAsset): string {
+  if (asset.outputText !== null) return "Caption";
+  if (asset.kind === "video") return "Motion cut";
+  if (asset.format) return `${asset.format} · ${asset.width ?? "?"}×${asset.height ?? "?"}`;
+  return asset.label ?? "Creative";
+}
+
+function downloadName(set: CreativeSet, asset: CreativeSetAsset): string {
+  const base = (set.goal || "creative")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "creative";
+  if (asset.kind === "video") return `${base}-motion.mp4`;
+  if (asset.format) return `${base}-${asset.format.replace(":", "x")}.png`;
+  return `${base}.png`;
+}
+
+/**
+ * The delivery moment: one campaign's finished assets full-screen — every size,
+ * the motion cut playing in place, the caption ready to copy, and a download
+ * button on everything. Files stay private: bytes are fetched with the session
+ * and handed to the browser as object URLs, never as storage links.
+ */
+export function CreativeLightbox({
+  set,
+  onClose,
+}: {
+  set: CreativeSet;
+  onClose: () => void;
+}) {
+  const assets = useMemo(
+    () =>
+      [...set.assets].sort((a, b) => {
+        // Finals first (largest format last), then video, then the caption.
+        const rank = (asset: CreativeSetAsset) =>
+          asset.outputText !== null ? 2 : asset.kind === "video" ? 1 : 0;
+        return rank(a) - rank(b);
+      }),
+    [set.assets]
+  );
+  const [position, setPosition] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const asset = assets[position] ?? null;
+
+  const step = useCallback(
+    (delta: number) => {
+      setPosition((current) =>
+        assets.length === 0 ? 0 : (current + delta + assets.length) % assets.length
+      );
+      setCopied(false);
+      setDownloadError(null);
+    },
+    [assets.length]
+  );
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.key === "ArrowRight") step(1);
+      if (event.key === "ArrowLeft") step(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [onClose, step]);
+
+  async function downloadAsset() {
+    if (!asset || asset.outputText !== null || downloading) return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const blob = await apiBlob(
+        `/outputs/${asset.generationId}?index=${asset.index}&download=1`
+      );
+      if (!blob) {
+        setDownloadError("The file would not download. Try again.");
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = downloadName(set, asset);
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5_000);
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  async function copyCaption() {
+    if (!asset?.outputText) return;
+    try {
+      await navigator.clipboard.writeText(asset.outputText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${set.goal} — creative preview`}
+      className="fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-sm"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="flex items-center justify-between gap-3 px-4 py-3 md:px-6">
+        <div className="min-w-0">
+          <p className="truncate font-display text-sm font-semibold text-white">
+            {set.goal}
+          </p>
+          <p className="text-[11px] text-white/40">
+            {formatDate(set.latestAt)} · {assets.length} asset{assets.length === 1 ? "" : "s"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {asset && asset.outputText !== null ? (
+            <button
+              type="button"
+              onClick={() => void copyCaption()}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 px-3.5 text-xs font-semibold text-white/70 transition-colors hover:border-amber-400/30 hover:text-amber-200"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-teal-300" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? "Copied" : "Copy caption"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void downloadAsset()}
+              disabled={downloading || !asset}
+              className="btn-primary inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold disabled:opacity-40"
+            >
+              {downloading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              Download
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close preview"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-white/15 text-white/60 transition-colors hover:border-white/30 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 items-center justify-center gap-3 px-4 pb-3 md:px-6">
+        {assets.length > 1 && (
+          <button
+            type="button"
+            onClick={() => step(-1)}
+            aria-label="Previous asset"
+            className="hidden min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-white/15 text-white/60 transition-colors hover:border-white/30 hover:text-white sm:inline-flex"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+        )}
+
+        <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
+          {asset ? (
+            asset.outputText !== null ? (
+              <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0a0d1a] p-6">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-violet-300/80">
+                  <FileText className="h-3.5 w-3.5" />
+                  Caption
+                </p>
+                <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-white/75">
+                  {asset.outputText}
+                </p>
+              </div>
+            ) : asset.kind === "video" ? (
+              <PrivateVideo
+                key={`${asset.generationId}:${asset.index}`}
+                generationId={asset.generationId}
+                index={asset.index}
+                label="Motion cut"
+                className="max-h-full w-auto max-w-full rounded-xl border border-white/10"
+              />
+            ) : (
+              <PrivateImage
+                key={`${asset.generationId}:${asset.index}`}
+                generationId={asset.generationId}
+                index={asset.index}
+                width={1080}
+                alt={assetLabel(asset)}
+                className="max-h-full w-auto max-w-full rounded-xl border border-white/10 object-contain"
+              />
+            )
+          ) : (
+            <p className="text-sm text-white/40">This set has no files yet.</p>
+          )}
+        </div>
+
+        {assets.length > 1 && (
+          <button
+            type="button"
+            onClick={() => step(1)}
+            aria-label="Next asset"
+            className="hidden min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-white/15 text-white/60 transition-colors hover:border-white/30 hover:text-white sm:inline-flex"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        )}
+      </div>
+
+      {downloadError && (
+        <p className="px-6 pb-1 text-center text-xs text-rose-300">{downloadError}</p>
+      )}
+
+      {assets.length > 1 && (
+        <div className="no-scrollbar flex items-center justify-center gap-1.5 overflow-x-auto px-4 pb-4">
+          {assets.map((entry, index) => (
+            <button
+              key={`${entry.generationId}:${entry.index}`}
+              type="button"
+              onClick={() => {
+                setPosition(index);
+                setCopied(false);
+                setDownloadError(null);
+              }}
+              aria-current={index === position ? "true" : undefined}
+              className={cn(
+                "shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-medium transition-colors",
+                index === position
+                  ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
+                  : "border-white/10 text-white/40 hover:border-white/25 hover:text-white/70"
+              )}
+            >
+              {assetLabel(entry)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

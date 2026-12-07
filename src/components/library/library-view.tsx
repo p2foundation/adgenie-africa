@@ -7,7 +7,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Clock3,
-  Copy,
   FileText,
   ImageIcon,
   LayoutGrid,
@@ -21,12 +20,13 @@ import {
 import { CampaignPreview } from "@/components/campaign/campaign-preview";
 import { PrivateImage } from "@/components/media/private-image";
 import { PrivateVideo } from "@/components/media/private-video";
+import { CreativeLightbox } from "@/components/library/creative-lightbox";
 import { Pager } from "@/components/pagination/pager";
 import { formatDay, formatTime } from "@/lib/calendar";
 import { formatDate } from "@/lib/format";
 import type {
   CreativeEngine,
-  LibraryFile,
+  CreativeSet,
   LibraryOverview,
   LibraryPlan,
   LibrarySummary,
@@ -77,13 +77,6 @@ const LANGUAGE_LABEL: Record<string, string> = {
   gaa: "Ga",
 };
 
-const KIND_LABEL: Record<LibraryFile["kind"], string> = {
-  image: "Image",
-  video: "Video",
-  copy: "Caption",
-  overlay: "Overlay",
-};
-
 const ENGINE_BADGE: Record<
   CreativeEngine,
   { label: string; className: string }
@@ -132,7 +125,7 @@ export function LibraryView({
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [appliedQuery, setAppliedQuery] = useState(initialQuery);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [openSet, setOpenSet] = useState<CreativeSet | null>(null);
   const [isPending, startTransition] = useTransition();
 
   if (appliedQuery !== initialQuery) {
@@ -152,7 +145,7 @@ export function LibraryView({
 
   const needle = initialQuery.trim().toLowerCase();
   const plans = data.plans.items;
-  const files = data.files.items;
+  const sets = data.creativeSets.items;
 
   const benchVisible =
     (tab === "all" || tab === "plans") &&
@@ -160,17 +153,6 @@ export function LibraryView({
   const shelfVisible = tab !== "plans";
   const somethingToClear = needle.length > 0 || tab !== "all";
   const tabParams = { q: initialQuery, tab: tab === "all" ? "" : tab };
-
-  async function copyCaption(file: LibraryFile) {
-    if (!file.outputText) return;
-    try {
-      await navigator.clipboard.writeText(file.outputText);
-      setCopied(file.id);
-      window.setTimeout(() => setCopied((id) => (id === file.id ? null : id)), 1800);
-    } catch {
-      setCopied(null);
-    }
-  }
 
   return (
     <div className="shell-wide space-y-8" aria-busy={isPending}>
@@ -305,33 +287,33 @@ export function LibraryView({
                 The shelf
               </h2>
               <p className="mt-0.5 text-xs text-white/50">
-                Finished files, kept at full size for the next post.
+                One finished campaign, one set — every size, the motion cut and
+                the caption inside. Open a set to preview and download.
               </p>
             </div>
             {data.summary.files > 0 && (
               <span className="shrink-0 text-[11px] tabular-nums text-white/50">
-                {data.files.total} of {data.summary.files}
+                {data.creativeSets.total} campaign{data.creativeSets.total === 1 ? "" : "s"}
               </span>
             )}
           </div>
 
-          {files.length > 0 ? (
+          {sets.length > 0 ? (
             <>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                {files.map((file) => (
-                  <FileCard
-                    key={file.id}
-                    file={file}
-                    copied={copied === file.id}
-                    onCopy={() => copyCaption(file)}
+                {sets.map((set) => (
+                  <CreativeSetCard
+                    key={set.campaignId}
+                    set={set}
+                    onOpen={() => setOpenSet(set)}
                   />
                 ))}
               </div>
               <Pager
-                page={data.files.page}
-                pages={data.files.pages}
-                total={data.files.total}
-                label="files"
+                page={data.creativeSets.page}
+                pages={data.creativeSets.pages}
+                total={data.creativeSets.total}
+                label="sets"
                 basePath="/library"
                 pageParam="filesPage"
                 params={{
@@ -348,6 +330,10 @@ export function LibraryView({
             <NoMatch query={initialQuery} filtered={somethingToClear} scope="shelf" />
           )}
         </section>
+      )}
+
+      {openSet && (
+        <CreativeLightbox set={openSet} onClose={() => setOpenSet(null)} />
       )}
 
       {somethingToClear && needle.length > 0 && (
@@ -520,93 +506,83 @@ function PlanCard({ plan }: { plan: LibraryPlan }) {
   );
 }
 
-function FileCard({
-  file,
-  copied,
-  onCopy,
+function CreativeSetCard({
+  set,
+  onOpen,
 }: {
-  file: LibraryFile;
-  copied: boolean;
-  onCopy: () => void;
+  set: CreativeSet;
+  onOpen: () => void;
 }) {
-  if (file.kind === "copy") {
-    return (
-      <article className="group flex min-w-0 flex-col rounded-2xl border border-white/8 bg-[#080b16]/70 p-4">
-        <div className="flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-violet-300/80">
-            <FileText className="h-3.5 w-3.5" />
-            Caption
-          </span>
-          <span className="text-[11px] text-white/45">{formatDate(file.createdAt)}</span>
-        </div>
-        <p className="mt-3 line-clamp-5 whitespace-pre-line text-sm leading-relaxed text-white/60">
-          {file.outputText || "Caption filed with this campaign."}
-        </p>
-        <div className="mt-auto flex items-center justify-between gap-3 border-t border-white/6 pt-3">
-          <span className="truncate text-[11px] text-white/45">
-            {file.campaignGoal || "Campaign caption"}
-          </span>
-          <button
-            onClick={onCopy}
-            disabled={!file.outputText}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white/55 transition-colors hover:border-amber-400/25 hover:text-amber-200 disabled:opacity-40 touch-target"
-          >
-            <Copy className="h-3 w-3" />
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-      </article>
-    );
-  }
-
-  const Icon = file.kind === "video" ? Video : ImageIcon;
-  const preview = file.files?.[0];
+  const hero = set.hero;
+  const heroIsVideo = hero?.kind === "video";
 
   return (
-    <article className="group min-w-0 overflow-hidden rounded-2xl border border-white/8 bg-[#080b16]/70">
-      <div className={cn(
-        "relative flex items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_35%_25%,rgba(251,191,36,0.12),transparent_60%),linear-gradient(160deg,#15102a,#070a14)]",
-        file.kind === "video" ? "aspect-[9/16] max-h-[420px]" : "aspect-[4/5]"
-      )}>
-        {preview && file.kind === "video" ? (
-          <PrivateVideo
-            generationId={file.id}
-            index={preview.index}
-            label={file.campaignGoal || "Video file"}
-            className="h-full w-full object-cover"
-          />
-        ) : preview ? (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group min-w-0 overflow-hidden rounded-2xl border border-white/8 bg-[#080b16]/70 text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-amber-400/25"
+    >
+      <div className="relative flex aspect-[4/5] items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_35%_25%,rgba(251,191,36,0.12),transparent_60%),linear-gradient(160deg,#15102a,#070a14)]">
+        {hero && !heroIsVideo ? (
           <PrivateImage
-            generationId={file.id}
-            index={preview.index}
+            generationId={hero.generationId}
+            index={hero.index}
             width={420}
-            alt={file.campaignGoal || `${KIND_LABEL[file.kind]} file`}
-            className="h-full w-full object-cover"
+            alt={set.goal}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
           />
+        ) : heroIsVideo ? (
+          <>
+            <PrivateVideo
+              generationId={hero.generationId}
+              index={hero.index}
+              label={set.goal}
+              className="h-full w-full object-cover"
+            />
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-black/50 text-white backdrop-blur-sm">
+                <Video className="h-5 w-5" />
+              </span>
+            </span>
+          </>
         ) : (
           <span className="flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] text-amber-300/70">
-            <Icon className="h-7 w-7" />
+            <ImageIcon className="h-7 w-7" />
           </span>
         )}
-        <span className="absolute left-3 top-3 rounded-md border border-white/10 bg-black/30 px-2 py-0.5 text-[11px] font-bold uppercase tracking-widest text-white/45 backdrop-blur-sm">
-          {KIND_LABEL[file.kind]}
+        <span className="absolute bottom-3 right-3 rounded-full border border-white/15 bg-black/45 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/70 backdrop-blur-sm opacity-0 transition-opacity group-hover:opacity-100">
+          Open set
         </span>
-        {file.hasFiles && (
-          <span className="absolute bottom-3 right-3 rounded-full border border-teal-400/20 bg-teal-500/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-teal-200/80">
-            Filed
-          </span>
-        )}
       </div>
+
       <div className="p-3.5">
-        <p className="truncate text-sm font-medium text-white/70">
-          {file.campaignGoal || `${KIND_LABEL[file.kind]} file`}
-        </p>
+        <p className="truncate text-sm font-medium text-white/75">{set.goal}</p>
         <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-white/45">
-          <span>{formatDate(file.createdAt)}</span>
-          <span className="tabular-nums">{file.creditsSpent} cr</span>
+          <span>{formatDate(set.latestAt)}</span>
+          <span className="tabular-nums">{set.creditsSpent} cr</span>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {set.sizes > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-teal-400/20 bg-teal-500/[0.07] px-1.5 py-0.5 text-[10px] font-semibold text-teal-200/80">
+              <ImageIcon className="h-2.5 w-2.5" />
+              {set.sizes} size{set.sizes === 1 ? "" : "s"}
+            </span>
+          )}
+          {set.hasVideo && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/20 bg-amber-500/[0.07] px-1.5 py-0.5 text-[10px] font-semibold text-amber-300/80">
+              <Video className="h-2.5 w-2.5" />
+              Motion
+            </span>
+          )}
+          {set.hasCaption && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-violet-400/20 bg-violet-500/[0.07] px-1.5 py-0.5 text-[10px] font-semibold text-violet-200/80">
+              <FileText className="h-2.5 w-2.5" />
+              Caption
+            </span>
+          )}
         </div>
       </div>
-    </article>
+    </button>
   );
 }
 

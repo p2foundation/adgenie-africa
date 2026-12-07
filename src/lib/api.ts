@@ -804,10 +804,38 @@ export interface LibraryFile {
   campaignVertical: string | null;
 }
 
+export interface CreativeSetAsset {
+  generationId: string;
+  /** File index inside the generation; -1 marks the caption text asset. */
+  index: number;
+  kind: string;
+  role: string;
+  label: string | null;
+  format: string | null;
+  width: number | null;
+  height: number | null;
+  outputText: string | null;
+}
+
+/** One finished campaign, one object: sizes, motion cut and caption together. */
+export interface CreativeSet {
+  campaignId: string;
+  goal: string;
+  vertical: string;
+  latestAt: string;
+  creditsSpent: number;
+  hero: CreativeSetAsset | null;
+  sizes: number;
+  hasVideo: boolean;
+  hasCaption: boolean;
+  assets: CreativeSetAsset[];
+}
+
 export interface LibraryOverview {
   summary: LibrarySummary;
   plans: Page<LibraryPlan>;
   files: Page<LibraryFile>;
+  creativeSets: Page<CreativeSet>;
 }
 
 export type CampaignsPage = Page<CampaignSummary>;
