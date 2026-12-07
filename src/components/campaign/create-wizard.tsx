@@ -401,6 +401,29 @@ function CreateWizardInner({
 
   const motion = creative.engines.includes("motion");
   const spin = creative.engines.includes("spin");
+  // Truth in advertising: motion is only sellable when a video vendor is
+  // configured server-side; spin has no renderer yet at all, so it is a
+  // "coming soon" card rather than a broken promise.
+  const motionAvailable = costs.videoAvailable === true;
+  const spinAvailable = false;
+
+  // A local draft can outlive a server change: strip engines that can no
+  // longer be delivered, otherwise the customer could neither use nor remove
+  // one a stale draft selected.
+  useEffect(() => {
+    setCreative((current) => {
+      const kept = current.engines.filter(
+        (engine) =>
+          engine === "image" ||
+          (engine === "motion" && motionAvailable) ||
+          (engine === "spin" && spinAvailable)
+      );
+      return kept.length === current.engines.length
+        ? current
+        : { ...current, engines: kept };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [motionAvailable]);
   const [stillCopy, motionCopy, spinCopy] = enginesFor(vertical) as [
     EngineOption,
     EngineOption,
@@ -439,7 +462,7 @@ function CreateWizardInner({
         unitCredits: costs.copy,
         credits: costs.copy,
       },
-      ...(motion
+      ...(motion && motionAvailable
         ? [
             {
               kind: "video" as const,
@@ -720,8 +743,13 @@ function CreateWizardInner({
           price_label: priceLabel.trim() || undefined,
           offer_label: offerLabel.trim() || undefined,
           formats,
-          video: motion,
-          engines: creative.engines,
+          video: motion && motionAvailable,
+          engines: creative.engines.filter(
+            (engine) =>
+              engine === "image" ||
+              (engine === "motion" && motionAvailable) ||
+              (engine === "spin" && spinAvailable)
+          ),
           motion_hook: creative.motionHook,
           motion_pace: creative.motionPace,
           spin_audience: creative.spinAudience,
@@ -1091,9 +1119,11 @@ function CreateWizardInner({
                     <button
                       type="button"
                       aria-pressed={motion}
+                      disabled={!motionAvailable}
                       onClick={() => toggleEngine("motion")}
                       className={cn(
                         "relative rounded-2xl border p-3.5 text-left transition-all",
+                        !motionAvailable && "cursor-not-allowed opacity-50",
                         motion
                           ? "border-amber-400/50 bg-amber-500/10"
                           : "border-white/8 bg-white/[0.02] hover:border-white/20"
@@ -1121,16 +1151,22 @@ function CreateWizardInner({
                             : "border-white/10 text-white/40"
                         )}
                       >
-                        {motion ? "In plan" : `+${costs.video} credits`}
+                        {motion
+                          ? "In plan"
+                          : motionAvailable
+                            ? `+${costs.video} credits`
+                            : "Video not set up"}
                       </span>
                     </button>
 
                     <button
                       type="button"
                       aria-pressed={spin}
+                      disabled={!spinAvailable}
                       onClick={() => toggleEngine("spin")}
                       className={cn(
                         "relative rounded-2xl border p-3.5 text-left transition-all",
+                        !spinAvailable && "cursor-not-allowed opacity-50",
                         spin
                           ? "border-violet-400/50 bg-violet-500/10"
                           : "border-white/8 bg-white/[0.02] hover:border-white/20"
@@ -1158,7 +1194,7 @@ function CreateWizardInner({
                             : "border-white/10 text-white/40"
                         )}
                       >
-                        {spin ? "In plan" : "Free"}
+                        {spin ? "In plan" : spinAvailable ? "Free" : "Coming soon"}
                       </span>
                     </button>
                   </div>
@@ -1170,9 +1206,11 @@ function CreateWizardInner({
                     )}
                   >
                     <Info className="mt-px h-3 w-3 shrink-0" />
-                    {motion
+                    {motion && motionAvailable
                       ? "Motion exports 9:16, so TikTok and Instagram Reels are in play."
-                      : "TikTok takes video only. Without Motion, this kit fits Instagram, Facebook and WhatsApp."}
+                      : motionAvailable
+                        ? "TikTok takes video only. Without Motion, this kit fits Instagram, Facebook and WhatsApp."
+                        : "Video generation is not configured on the server yet — Motion unlocks when it is."}
                   </p>
 
                   {motion && (

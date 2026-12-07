@@ -647,6 +647,8 @@ export interface GenerationCosts {
   video: number;
   copy: number;
   overlay: number;
+  /** Server-side Kling key present — the motion engine can actually render. */
+  videoAvailable?: boolean;
 }
 
 export interface CampaignQuoteLine {

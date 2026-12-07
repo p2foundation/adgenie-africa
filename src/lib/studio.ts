@@ -47,7 +47,7 @@ const PLAYBOOK: Record<StudioVertical, EngineOption[]> = {
       label: "Motion",
       kicker: "UGC cut",
       promise: "A native cut, not a TV ad.",
-      detail: "9:16 hook, captions and a WhatsApp hand-off in 15 seconds.",
+      detail: "9:16 hook, captions and a WhatsApp hand-off in 10 seconds.",
     },
     {
       value: "spin",
@@ -93,7 +93,7 @@ const PLAYBOOK: Record<StudioVertical, EngineOption[]> = {
       label: "UGC cut",
       kicker: "Reel & TikTok",
       promise: "A native cut, not a TV ad.",
-      detail: "9:16 hook, captions and a booking hand-off in 15 seconds.",
+      detail: "9:16 hook, captions and a booking hand-off in 10 seconds.",
     },
     {
       value: "spin",
@@ -115,7 +115,7 @@ const PLAYBOOK: Record<StudioVertical, EngineOption[]> = {
       value: "motion",
       label: "Highlight reel",
       kicker: "Reels & status",
-      promise: "A 15-second reason to show up.",
+      promise: "A 10-second reason to show up.",
       detail: "Atmosphere, offer and a booking CTA in one vertical cut.",
     },
     {
@@ -652,7 +652,7 @@ export function treatmentFor(
           : "One frame. One offer. One thumb-stop."
         : engine === "motion"
           ? name
-            ? `A 15-second cut for ${name}.`
+            ? `A 10-second cut for ${name}.`
             : "A native cut, not a commercial."
           : name
             ? `Walk around ${name}.`

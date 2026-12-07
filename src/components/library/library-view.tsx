@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { CampaignPreview } from "@/components/campaign/campaign-preview";
 import { PrivateImage } from "@/components/media/private-image";
+import { PrivateVideo } from "@/components/media/private-video";
 import { Pager } from "@/components/pagination/pager";
 import { formatDay, formatTime } from "@/lib/calendar";
 import { formatDate } from "@/lib/format";
@@ -563,8 +564,18 @@ function FileCard({
 
   return (
     <article className="group min-w-0 overflow-hidden rounded-2xl border border-white/8 bg-[#080b16]/70">
-      <div className="relative flex aspect-[4/5] items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_35%_25%,rgba(251,191,36,0.12),transparent_60%),linear-gradient(160deg,#15102a,#070a14)]">
-        {preview ? (
+      <div className={cn(
+        "relative flex items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_35%_25%,rgba(251,191,36,0.12),transparent_60%),linear-gradient(160deg,#15102a,#070a14)]",
+        file.kind === "video" ? "aspect-[9/16] max-h-[420px]" : "aspect-[4/5]"
+      )}>
+        {preview && file.kind === "video" ? (
+          <PrivateVideo
+            generationId={file.id}
+            index={preview.index}
+            label={file.campaignGoal || "Video file"}
+            className="h-full w-full object-cover"
+          />
+        ) : preview ? (
           <PrivateImage
             generationId={file.id}
             index={preview.index}
