@@ -210,7 +210,7 @@ export function CreativeLightbox({
                 generationId={asset.generationId}
                 index={asset.index}
                 label="Motion cut"
-                className="max-h-full w-auto max-w-full rounded-xl border border-white/10"
+                className="max-h-[80dvh] w-auto max-w-full rounded-xl border border-white/10"
               />
             ) : (
               <PrivateImage
@@ -219,7 +219,7 @@ export function CreativeLightbox({
                 index={asset.index}
                 width={1080}
                 alt={assetLabel(asset)}
-                className="max-h-full w-auto max-w-full rounded-xl border border-white/10 object-contain"
+                className="max-h-[80dvh] w-auto max-w-full rounded-xl border border-white/10 object-contain"
               />
             )
           ) : (
