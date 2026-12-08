@@ -223,7 +223,9 @@ export function CreativeLightbox({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 items-center justify-center gap-3 px-4 pb-3 md:px-6">
+      {/* The stage owns the height — 100dvh minus header (~64px), the asset
+          strip (~56px) and padding. The media only has to fit inside it. */}
+      <div className="flex h-[calc(100dvh-152px)] items-center justify-center gap-3 px-4 md:px-6">
         {assets.length > 1 && (
           <button
             type="button"
@@ -235,10 +237,10 @@ export function CreativeLightbox({
           </button>
         )}
 
-        <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
+        <div className="flex h-full min-w-0 flex-1 items-center justify-center">
           {asset ? (
             asset.outputText !== null && captionParsed ? (
-              <div className="max-h-[80dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0d1a] p-6">
+              <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0d1a] p-6">
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-violet-300/80">
                   <FileText className="h-3.5 w-3.5" />
                   Caption
@@ -290,7 +292,7 @@ export function CreativeLightbox({
                 generationId={asset.generationId}
                 index={asset.index}
                 label="Motion cut"
-                className="max-h-[80dvh] w-auto max-w-full rounded-xl border border-white/10"
+                className="h-full w-auto max-w-full rounded-xl border border-white/10"
               />
             ) : (
               <PrivateImage
@@ -299,7 +301,7 @@ export function CreativeLightbox({
                 index={asset.index}
                 width={1080}
                 alt={assetLabel(asset)}
-                className="max-h-[80dvh] w-auto max-w-full rounded-xl border border-white/10 object-contain"
+                className="h-full w-auto max-w-full rounded-xl border border-white/10 object-contain"
               />
             )
           ) : (
