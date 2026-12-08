@@ -173,7 +173,7 @@ export function CreativeLightbox({
       role="dialog"
       aria-modal="true"
       aria-label={`${set.goal} — creative preview`}
-      className="fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex flex-col bg-[#04060d]/90 backdrop-blur-md"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -240,25 +240,26 @@ export function CreativeLightbox({
         <div className="flex h-full min-w-0 flex-1 items-center justify-center">
           {asset ? (
             asset.outputText !== null && captionParsed ? (
-              <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0d1a] p-6">
-                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-violet-300/80">
+              <div className="relative max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-gradient-to-b from-[#141a33]/95 to-[#0a0d1a]/95 p-7 shadow-[0_24px_80px_-20px_rgba(0,0,0,0.8)]">
+                <span className="pointer-events-none absolute -top-16 left-1/2 h-40 w-72 -translate-x-1/2 rounded-full bg-violet-500/15 blur-3xl" aria-hidden />
+                <p className="relative flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-violet-300">
                   <FileText className="h-3.5 w-3.5" />
-                  Caption
+                  Caption · ready to post
                 </p>
                 {captionParsed.structured ? (
-                  <div className="mt-4 space-y-4">
+                  <div className="relative mt-5 space-y-5">
                     {captionParsed.structured.headline && (
-                      <p className="font-display text-lg font-semibold leading-snug text-white">
+                      <p className="font-display text-[22px] font-bold leading-tight text-white">
                         {captionParsed.structured.headline}
                       </p>
                     )}
                     {captionParsed.structured.caption && (
-                      <p className="whitespace-pre-line text-sm leading-relaxed text-white/75">
+                      <p className="whitespace-pre-line text-[15px] leading-relaxed text-white/85">
                         {captionParsed.structured.caption}
                       </p>
                     )}
                     {captionParsed.structured.hook && (
-                      <p className="border-l-2 border-amber-400/40 pl-3 text-sm italic leading-relaxed text-amber-100/80">
+                      <p className="rounded-r-xl border-l-2 border-amber-400/60 bg-amber-500/[0.06] py-2 pl-3.5 pr-3 text-sm italic leading-relaxed text-amber-100">
                         {captionParsed.structured.hook}
                       </p>
                     )}
@@ -267,7 +268,7 @@ export function CreativeLightbox({
                         {captionParsed.structured.hashtags.map((tag) => (
                           <span
                             key={tag}
-                            className="rounded-full border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
+                            className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300"
                           >
                             #{tag}
                           </span>
@@ -275,13 +276,15 @@ export function CreativeLightbox({
                       </p>
                     ) : null}
                     {captionParsed.structured.cta && (
-                      <p className="inline-flex rounded-lg bg-amber-400/90 px-3 py-1.5 text-xs font-bold text-black">
-                        {captionParsed.structured.cta}
+                      <p className="pt-1">
+                        <span className="inline-flex rounded-xl bg-gradient-to-r from-amber-300 to-amber-400 px-4 py-2 text-[13px] font-bold text-black shadow-lg shadow-amber-500/25">
+                          {captionParsed.structured.cta}
+                        </span>
                       </p>
                     )}
                   </div>
                 ) : (
-                  <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-white/75">
+                  <p className="relative mt-4 whitespace-pre-line text-sm leading-relaxed text-white/85">
                     {captionParsed.text}
                   </p>
                 )}
