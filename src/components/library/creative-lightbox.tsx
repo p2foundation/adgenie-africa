@@ -17,6 +17,44 @@ import { apiBlob, type CreativeSet, type CreativeSetAsset } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+interface CaptionCopy {
+  headline?: string;
+  hook?: string;
+  caption?: string;
+  hashtags?: string[];
+  cta?: string;
+  strategy?: string;
+}
+
+/** Copy generations store the full copy object as JSON; parse it for display
+ * and copy. Raw text that is not JSON shows exactly as written. */
+function parseCaption(raw: string): { structured: CaptionCopy | null; text: string } {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) return { structured: null, text: trimmed };
+  try {
+    const decoded = JSON.parse(trimmed) as Record<string, unknown>;
+    const structured: CaptionCopy = {};
+    for (const key of ["headline", "hook", "caption", "cta", "strategy"] as const) {
+      const value = decoded[key];
+      if (typeof value === "string" && value.trim()) structured[key] = value.trim();
+    }
+    if (Array.isArray(decoded.hashtags)) {
+      structured.hashtags = decoded.hashtags
+        .filter((tag): tag is string => typeof tag === "string")
+        .map((tag) => tag.replace(/^#/, ""));
+    }
+    const text = [structured.caption, structured.hook, structured.cta]
+      .filter(Boolean)
+      .join("\n\n");
+    const tags = structured.hashtags?.length
+      ? structured.hashtags.map((tag) => `#${tag}`).join(" ")
+      : "";
+    return { structured, text: [text, tags].filter(Boolean).join("\n\n") || trimmed };
+  } catch {
+    return { structured: null, text: trimmed };
+  }
+}
+
 function assetLabel(asset: CreativeSetAsset): string {
   if (asset.outputText !== null) return "Caption";
   if (asset.kind === "video") return "Motion cut";
@@ -114,10 +152,15 @@ export function CreativeLightbox({
     }
   }
 
+  const captionParsed = useMemo(
+    () => (asset?.outputText ? parseCaption(asset.outputText) : null),
+    [asset]
+  );
+
   async function copyCaption() {
-    if (!asset?.outputText) return;
+    if (!captionParsed) return;
     try {
-      await navigator.clipboard.writeText(asset.outputText);
+      await navigator.clipboard.writeText(captionParsed.text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -194,15 +237,52 @@ export function CreativeLightbox({
 
         <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
           {asset ? (
-            asset.outputText !== null ? (
-              <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0a0d1a] p-6">
+            asset.outputText !== null && captionParsed ? (
+              <div className="max-h-[80dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0d1a] p-6">
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-violet-300/80">
                   <FileText className="h-3.5 w-3.5" />
                   Caption
                 </p>
-                <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-white/75">
-                  {asset.outputText}
-                </p>
+                {captionParsed.structured ? (
+                  <div className="mt-4 space-y-4">
+                    {captionParsed.structured.headline && (
+                      <p className="font-display text-lg font-semibold leading-snug text-white">
+                        {captionParsed.structured.headline}
+                      </p>
+                    )}
+                    {captionParsed.structured.caption && (
+                      <p className="whitespace-pre-line text-sm leading-relaxed text-white/75">
+                        {captionParsed.structured.caption}
+                      </p>
+                    )}
+                    {captionParsed.structured.hook && (
+                      <p className="border-l-2 border-amber-400/40 pl-3 text-sm italic leading-relaxed text-amber-100/80">
+                        {captionParsed.structured.hook}
+                      </p>
+                    )}
+                    {captionParsed.structured.hashtags?.length ? (
+                      <p className="flex flex-wrap gap-1.5">
+                        {captionParsed.structured.hashtags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </p>
+                    ) : null}
+                    {captionParsed.structured.cta && (
+                      <p className="inline-flex rounded-lg bg-amber-400/90 px-3 py-1.5 text-xs font-bold text-black">
+                        {captionParsed.structured.cta}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-white/75">
+                    {captionParsed.text}
+                  </p>
+                )}
               </div>
             ) : asset.kind === "video" ? (
               <PrivateVideo
