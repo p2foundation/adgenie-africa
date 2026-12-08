@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ReceiptText, Zap } from "lucide-react";
+import { ArrowUpRight, ReceiptText, Zap } from "lucide-react";
 import {
   PLANS,
   PAYMENT_TENDERS,
@@ -20,11 +20,12 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import {
   readBalance,
   readCurrencyRates,
+  readLedger,
   readPaymentOptions,
   readPayments,
   readSession,
 } from "@/lib/session";
-import type { PaymentOptions } from "@/lib/api";
+import type { LedgerEntry, PaymentOptions } from "@/lib/api";
 
 export const metadata: Metadata = { title: "Credits" };
 
@@ -104,24 +105,67 @@ const FALLBACK_OPTIONS: PaymentOptions = {
   })),
 };
 
+const GENERATION_KIND_LABEL: Record<string, string> = {
+  image: "Scene image",
+  overlay: "Text & logo overlay",
+  copy: "Caption, hashtags & CTA",
+  video: "Motion video",
+};
+
+function generationKindLabel(kind: string | null) {
+  return kind ? GENERATION_KIND_LABEL[kind] ?? "Generation" : "Generation";
+}
+
+function ledgerTitle(entry: LedgerEntry) {
+  const kind = generationKindLabel(entry.generationKind);
+  switch (entry.reason) {
+    case "generation_free":
+    case "generation_paid":
+      return kind;
+    case "refund_free":
+    case "refund_paid":
+      return `${kind} refund`;
+    case "payment_grant":
+      return "Credits purchased";
+    case "payment_reversal":
+      return "Payment reversed";
+    case "signup_grant":
+      return "Welcome credits";
+    case "admin_grant":
+      return "Credits added by AdGenie";
+    case "admin_plan_grant":
+      return "Plan credits added by AdGenie";
+    default:
+      return entry.reason.replaceAll("_", " ");
+  }
+}
+
+function ledgerReference(entry: LedgerEntry) {
+  if (!entry.ref) return null;
+  return entry.ref.length <= 18 ? entry.ref : `${entry.ref.slice(0, 8)}…${entry.ref.slice(-4)}`;
+}
+
 export default async function CreditsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ paymentsPage?: string; resume?: string; plan?: string }>;
+  searchParams: Promise<{ paymentsPage?: string; ledgerPage?: string; resume?: string; plan?: string }>;
 }) {
   const params = await searchParams;
   const requested = Number.parseInt(params.paymentsPage ?? "1", 10);
   const historyPage = Number.isFinite(requested) && requested > 0 ? requested : 1;
+  const requestedLedger = Number.parseInt(params.ledgerPage ?? "1", 10);
+  const ledgerPage = Number.isFinite(requestedLedger) && requestedLedger > 0 ? requestedLedger : 1;
   const resumePaymentId =
     params.resume && /^[0-9a-f-]{20,64}$/i.test(params.resume)
       ? params.resume
       : null;
 
-  const [balance, session, rateView, optionsData, history] = await Promise.all([
+  const [balance, session, rateView, optionsData, ledger, history] = await Promise.all([
     readBalance(),
     readSession(),
     readCurrencyRates(),
     readPaymentOptions(),
+    readLedger({ page: ledgerPage, limit: 10 }),
     readPayments({ page: historyPage, limit: 6 }),
   ]);
   if (!session) redirect("/sign-in");
@@ -275,7 +319,97 @@ export default async function CreditsPage({
         </p>
       </div>
 
-      {/* History */}
+      {/* Credit activity */}
+      <div id="credit-activity" className="glass-card scroll-mt-[9.5rem] overflow-hidden rounded-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/6 px-5 py-4">
+          <div className="flex items-center gap-2">
+            <Zap className="h-4 w-4 text-amber-400/80" />
+            <div>
+              <h2 className="font-display text-sm font-semibold text-white">
+                Credit activity
+              </h2>
+              <p className="mt-0.5 text-[11px] text-white/35">
+                Every spend, refund, purchase and grant in your append-only ledger.
+              </p>
+            </div>
+          </div>
+          {ledger && ledger.total > 0 && (
+            <p className="text-[11px] text-white/30">
+              {ledger.total.toLocaleString("en-GH")} {ledger.total === 1 ? "entry" : "entries"}
+            </p>
+          )}
+        </div>
+
+        {!ledger || ledger.items.length === 0 ? (
+          <div className="px-5 py-8 text-center">
+            <p className="text-sm text-white/35">
+              No credit movement yet. Your first top-up or generation starts the trail.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-white/5">
+            {ledger.items.map((entry) => {
+              const positive = entry.delta > 0;
+              const reference = ledgerReference(entry);
+              return (
+                <li
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm text-white/80">{ledgerTitle(entry)}</p>
+                      <span className="rounded-full border border-white/8 bg-white/[0.03] px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-white/35">
+                        {entry.creditType}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-white/30">
+                      {formatDateTime(entry.createdAt)}
+                      {entry.campaignGoal ? ` · ${entry.campaignGoal}` : ""}
+                      {reference ? ` · Ref ${reference}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    {entry.campaignId && (
+                      <Link
+                        href={`/campaigns/${entry.campaignId}`}
+                        className="touch-target inline-flex items-center justify-center gap-1 rounded-lg border border-white/8 px-2 py-1 text-[10px] font-medium text-white/45 transition-colors hover:border-amber-400/25 hover:text-amber-200"
+                      >
+                        Campaign
+                        <ArrowUpRight className="h-3 w-3" />
+                      </Link>
+                    )}
+                    <span
+                      className={cn(
+                        "font-display text-sm font-semibold tabular-nums",
+                        positive ? "text-emerald-300" : "text-amber-300"
+                      )}
+                    >
+                      {positive ? "+" : "−"}{Math.abs(entry.delta).toLocaleString("en-GH")}
+                      <span className="ml-1 text-[10px] font-medium text-white/35">cr</span>
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {ledger && (
+          <Pager
+            page={ledger.page}
+            pages={ledger.pages}
+            total={ledger.total}
+            label="credit entries"
+            basePath="/credits"
+            pageParam="ledgerPage"
+            params={{ paymentsPage: historyPage }}
+            hash="credit-activity"
+          />
+        )}
+      </div>
+
+      {/* Payment history */}
       <div className="glass-card overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/6 px-5 py-4">
           <div className="flex items-center gap-2">
@@ -382,6 +516,7 @@ export default async function CreditsPage({
             label="payments"
             basePath="/credits"
             pageParam="paymentsPage"
+            params={{ ledgerPage }}
           />
         )}
       </div>

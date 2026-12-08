@@ -163,6 +163,22 @@ function creativeForVertical(
     : { ...creative, spinProduct: allowed[0]! };
 }
 
+function deliverableCreative(
+  creative: CreativeDirection,
+  motionAvailable: boolean,
+  spinAvailable: boolean
+): CreativeDirection {
+  const engines = creative.engines.filter(
+    (engine) =>
+      engine === "image" ||
+      (engine === "motion" && motionAvailable) ||
+      (engine === "spin" && spinAvailable)
+  );
+  return engines.length === creative.engines.length
+    ? creative
+    : { ...creative, engines };
+}
+
 interface CampaignDraft {
   version: 1;
   savedAt: string;
@@ -384,10 +400,16 @@ function CreateWizardInner({
   const [formats, setFormats] = useState<CampaignFormat[]>(
     initialDraft?.formats ?? ["1:1", "4:5", "9:16"]
   );
+  const motionAvailable = costs.videoAvailable === true;
+  const spinAvailable = false;
   const [creative, setCreative] = useState<CreativeDirection>(() =>
-    creativeForVertical(
-      initialDraft?.vertical ?? initialVertical,
-      initialDraft?.creative ?? DEFAULT_CREATIVE
+    deliverableCreative(
+      creativeForVertical(
+        initialDraft?.vertical ?? initialVertical,
+        initialDraft?.creative ?? DEFAULT_CREATIVE
+      ),
+      motionAvailable,
+      spinAvailable
     )
   );
   const [submitting, setSubmitting] = useState(false);
@@ -404,26 +426,6 @@ function CreateWizardInner({
   // Truth in advertising: motion is only sellable when a video vendor is
   // configured server-side; spin has no renderer yet at all, so it is a
   // "coming soon" card rather than a broken promise.
-  const motionAvailable = costs.videoAvailable === true;
-  const spinAvailable = false;
-
-  // A local draft can outlive a server change: strip engines that can no
-  // longer be delivered, otherwise the customer could neither use nor remove
-  // one a stale draft selected.
-  useEffect(() => {
-    setCreative((current) => {
-      const kept = current.engines.filter(
-        (engine) =>
-          engine === "image" ||
-          (engine === "motion" && motionAvailable) ||
-          (engine === "spin" && spinAvailable)
-      );
-      return kept.length === current.engines.length
-        ? current
-        : { ...current, engines: kept };
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [motionAvailable]);
   const [stillCopy, motionCopy, spinCopy] = enginesFor(vertical) as [
     EngineOption,
     EngineOption,
@@ -478,7 +480,7 @@ function CreateWizardInner({
       lines,
       total: lines.reduce((sum, line) => sum + line.credits, 0),
     };
-  }, [formats, motion, costs, motionCopy.label]);
+  }, [formats, motion, costs, motionAvailable, motionCopy.label]);
 
   const channelFits = useMemo(
     () =>

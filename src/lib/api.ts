@@ -302,7 +302,12 @@ export interface LedgerEntry {
   delta: number;
   reason: string;
   creditType: "free" | "paid";
+  ref: string;
   createdAt: string;
+  generationKind: "image" | "overlay" | "copy" | "video" | null;
+  generationStatus: string | null;
+  campaignId: string | null;
+  campaignGoal: string | null;
 }
 
 export interface AuditEntry {
