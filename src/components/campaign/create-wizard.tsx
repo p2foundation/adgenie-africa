@@ -1,11 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
   Box,
+  CalendarDays,
   Camera,
   Check,
   Facebook,
@@ -50,12 +58,14 @@ import {
   type ImportedPage,
   type MotionHook,
   type MotionPace,
+  type ScheduleChannel,
   type SpinAudience,
   type SpinMode,
   type SpinProduct,
 } from "@/lib/api";
 import {
   AUDIENCES,
+  CHANNEL_LABEL,
   PACES,
   PRODUCT_LABEL,
   SPIN_MODE_LABEL,
@@ -65,6 +75,7 @@ import {
   spinModesFor,
   type EngineOption,
 } from "@/lib/studio";
+import { formatDay, formatTime } from "@/lib/calendar";
 import { cn } from "@/lib/utils";
 import {
   CHANNEL_POLICIES,
@@ -77,7 +88,21 @@ import {
 type Vertical = "seller" | "company" | "fashion" | "spot";
 type Language = "en" | "fr" | "tw" | "gaa";
 
-const STEPS = ["The brief", "The look", "The price"];
+const STEPS = ["The brief", "The look", "Review & schedule"];
+const BRIEF_LABELS = ["Direction", "Business", "Message", "Details"];
+const BRIEF_ACTIONS = [
+  "Start with the business",
+  "Next: your headline",
+  "Next: ad details",
+  "Finish the brief",
+  "Continue to the look",
+];
+const SCHEDULE_CHANNELS: ScheduleChannel[] = [
+  "whatsapp",
+  "instagram",
+  "tiktok",
+  "facebook",
+];
 
 const VERTICALS: {
   value: Vertical;
@@ -194,6 +219,10 @@ interface CampaignDraft {
   formats: CampaignFormat[];
   creative: CreativeDirection;
   photoIds: string[];
+  briefStage: number;
+  scheduleDate: string | null;
+  scheduleTime: string;
+  scheduleChannel: ScheduleChannel;
 }
 
 function draftText(value: unknown, max: number): string {
@@ -208,6 +237,21 @@ function draftEnum<T extends string>(
   return typeof value === "string" && allowed.includes(value as T)
     ? (value as T)
     : fallback;
+}
+
+function nextBriefStage(business: string, headline: string, details: string): number {
+  if (business.trim().length < 2) return 1;
+  if (headline.trim().length < 3) return 2;
+  if (details.trim().length < 10) return 3;
+  return 4;
+}
+
+function scheduleMoment(date: string, time: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
+    return null;
+  }
+  const value = new Date(`${date}T${time}:00.000Z`);
+  return Number.isNaN(value.getTime()) ? null : value;
 }
 
 function readCampaignDraft(raw: string | null): CampaignDraft | null {
@@ -299,6 +343,31 @@ function readCampaignDraft(raw: string | null): CampaignDraft | null {
             .filter((id): id is string => typeof id === "string")
             .slice(0, 3)
         : [],
+      briefStage:
+        typeof value.briefStage === "number" &&
+        value.briefStage >= 0 &&
+        value.briefStage <= 4
+          ? Math.floor(value.briefStage)
+          : nextBriefStage(
+              draftText(value.businessName, 120),
+              draftText(value.headline, 60),
+              draftText(value.details, 800)
+            ),
+      scheduleDate:
+        typeof value.scheduleDate === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value.scheduleDate)
+          ? value.scheduleDate
+          : null,
+      scheduleTime:
+        typeof value.scheduleTime === "string" &&
+        /^\d{2}:\d{2}$/.test(value.scheduleTime)
+          ? value.scheduleTime
+          : "09:00",
+      scheduleChannel: draftEnum<ScheduleChannel>(
+        value.scheduleChannel,
+        SCHEDULE_CHANNELS,
+        "whatsapp"
+      ),
     };
   } catch {
     return null;
@@ -380,6 +449,8 @@ function CreateWizardInner({
   ) as Language;
   const storageKey = `adgenie:campaign-draft:${userId}:v1`;
   const [step, setStep] = useState(initialDraft?.step ?? 0);
+  const [briefStage, setBriefStage] = useState(initialDraft?.briefStage ?? 0);
+  const [briefError, setBriefError] = useState<string | null>(null);
   const [vertical, setVertical] = useState<Vertical>(
     initialDraft?.vertical ?? initialVertical
   );
@@ -414,12 +485,24 @@ function CreateWizardInner({
   );
   const [submitting, setSubmitting] = useState(false);
   const [photoIds, setPhotoIds] = useState<string[]>(initialDraft?.photoIds ?? []);
+  const [scheduleDate, setScheduleDate] = useState<string | null>(
+    initialDraft?.scheduleDate ?? null
+  );
+  const [scheduleTime, setScheduleTime] = useState(
+    initialDraft?.scheduleTime ?? "09:00"
+  );
+  const [scheduleChannel, setScheduleChannel] = useState<ScheduleChannel>(
+    initialDraft?.scheduleChannel ?? "whatsapp"
+  );
   const [error, setError] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(initialDraft !== null);
   const [restoredAt, setRestoredAt] = useState<string | null>(
     initialDraft?.savedAt ?? null
   );
   const stepRef = useRef<HTMLFormElement>(null);
+  const businessRef = useRef<HTMLInputElement>(null);
+  const headlineRef = useRef<HTMLInputElement>(null);
+  const detailsRef = useRef<HTMLTextAreaElement>(null);
 
   const motion = creative.engines.includes("motion");
   const spin = creative.engines.includes("spin");
@@ -435,11 +518,11 @@ function CreateWizardInner({
   const spinProducts = productsFor(vertical);
   const audienceApplies = vertical !== "company";
 
-  const validBrief =
-    businessName.trim().length >= 2 &&
-    headline.trim().length >= 3 &&
-    details.trim().length >= 10;
+  const validBrief = nextBriefStage(businessName, headline, details) === 4;
   const validLook = formats.length > 0;
+  const scheduledWhen = scheduleDate
+    ? scheduleMoment(scheduleDate, scheduleTime)
+    : null;
 
   const quote = useMemo(() => {
     const lines = [
@@ -564,6 +647,7 @@ function CreateWizardInner({
     if (!autosaveEnabled) return;
     const isUntouched =
       step === 0 &&
+      briefStage === 0 &&
       vertical === initialVertical &&
       businessName === (displayName ?? "") &&
       !headline &&
@@ -575,7 +659,10 @@ function CreateWizardInner({
       formats.join(",") === "1:1,4:5,9:16" &&
       JSON.stringify(creative) ===
         JSON.stringify(creativeForVertical(initialVertical, DEFAULT_CREATIVE)) &&
-      photoIds.length === 0;
+      photoIds.length === 0 &&
+      scheduleDate === null &&
+      scheduleTime === "09:00" &&
+      scheduleChannel === "whatsapp";
 
     try {
       if (isUntouched) {
@@ -599,6 +686,10 @@ function CreateWizardInner({
           formats,
           creative,
           photoIds,
+          briefStage,
+          scheduleDate,
+          scheduleTime,
+          scheduleChannel,
         } satisfies CampaignDraft)
       );
     } catch {
@@ -607,6 +698,7 @@ function CreateWizardInner({
   }, [
     autosaveEnabled,
     step,
+    briefStage,
     vertical,
     businessName,
     headline,
@@ -618,6 +710,9 @@ function CreateWizardInner({
     formats,
     creative,
     photoIds,
+    scheduleDate,
+    scheduleTime,
+    scheduleChannel,
     displayName,
     initialLanguage,
     initialVertical,
@@ -626,6 +721,8 @@ function CreateWizardInner({
 
   function discardDraft() {
     setStep(0);
+    setBriefStage(0);
+    setBriefError(null);
     setVertical(initialVertical);
     setBusinessName(displayName ?? "");
     setHeadline("");
@@ -643,6 +740,9 @@ function CreateWizardInner({
       })
     );
     setPhotoIds([]);
+    setScheduleDate(null);
+    setScheduleTime("09:00");
+    setScheduleChannel("whatsapp");
     setError(null);
     setDraftRestored(false);
     setRestoredAt(null);
@@ -655,6 +755,64 @@ function CreateWizardInner({
 
   function patchCreative(patch: Partial<CreativeDirection>) {
     setCreative((current) => ({ ...current, ...patch }));
+  }
+
+  function goBriefStage(next: number) {
+    setBriefStage(next);
+    setBriefError(null);
+    requestAnimationFrame(() => {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      stepRef.current?.scrollIntoView({
+        behavior: reduce ? "auto" : "smooth",
+        block: "start",
+      });
+      const field =
+        next === 1
+          ? businessRef.current
+          : next === 2
+            ? headlineRef.current
+            : next === 3
+              ? detailsRef.current
+              : null;
+      field?.focus({ preventScroll: true });
+    });
+  }
+
+  function advanceBrief() {
+    if (briefStage === 0) {
+      goBriefStage(1);
+      return;
+    }
+    if (briefStage === 4) {
+      if (validBrief) {
+        goStep(1);
+      } else {
+        goBriefStage(nextBriefStage(businessName, headline, details));
+        setBriefError("Complete each answer before continuing.");
+      }
+      return;
+    }
+
+    const message =
+      briefStage === 1 && businessName.trim().length < 2
+        ? "Add the business name so the ad knows who is speaking."
+        : briefStage === 2 && headline.trim().length < 3
+          ? "Write a headline — it becomes the campaign goal."
+          : briefStage === 3 && details.trim().length < 10
+            ? "Add at least one true detail about the offer, product or event."
+            : null;
+    if (message) {
+      setBriefError(message);
+      const field =
+        briefStage === 1
+          ? businessRef.current
+          : briefStage === 2
+            ? headlineRef.current
+            : detailsRef.current;
+      field?.focus();
+      return;
+    }
+    goBriefStage(nextBriefStage(businessName, headline, details));
   }
 
   function goStep(next: number) {
@@ -711,6 +869,9 @@ function CreateWizardInner({
   }
 
   function applyImport(page: ImportedPage, assetIds: string[]) {
+    const nextBusiness = page.businessName || businessName;
+    const nextHeadline = page.headline || headline;
+    const nextDetails = page.details || details;
     if (page.businessName) setBusinessName(page.businessName);
     if (page.headline) setHeadline(page.headline);
     if (page.details) setDetails(page.details);
@@ -719,9 +880,20 @@ function CreateWizardInner({
       Array.from(new Set([...current, ...assetIds])).slice(0, 3)
     );
     setPhotoRevision((current) => current + 1);
+    goBriefStage(nextBriefStage(nextBusiness, nextHeadline, nextDetails));
   }
 
   async function submit() {
+    const requestedSchedule = scheduleDate
+      ? scheduleMoment(scheduleDate, scheduleTime)
+      : null;
+    if (
+      scheduleDate &&
+      (!requestedSchedule || requestedSchedule.getTime() <= Date.now())
+    ) {
+      setError("Choose a future calendar date and time.");
+      return;
+    }
     setError(null);
     setSubmitting(true);
     const url = sourceUrl.trim();
@@ -760,12 +932,32 @@ function CreateWizardInner({
           photo_ids: photoIds,
         },
       });
+      let calendarResult = "";
+      if (requestedSchedule) {
+        try {
+          await api(`/campaigns/${campaign.id}/schedule`, {
+            method: "PATCH",
+            body: {
+              scheduled_at: requestedSchedule.toISOString(),
+              channel: scheduleChannel,
+              status: "scheduled",
+            },
+          });
+          calendarResult = "added";
+        } catch {
+          // Campaign creation succeeded. Never repeat that write just because
+          // the optional calendar slot failed; the detail page offers recovery.
+          calendarResult = "failed";
+        }
+      }
       try {
         window.localStorage.removeItem(storageKey);
       } catch {
         // The campaign is saved; a stale local draft copy is not worth blocking on.
       }
-      router.push(`/campaigns/${campaign.id}`);
+      router.push(
+        `/campaigns/${campaign.id}${calendarResult ? `?calendar=${calendarResult}` : ""}`
+      );
       router.refresh();
     } catch (err) {
       setError(
@@ -838,10 +1030,12 @@ function CreateWizardInner({
             onSubmit={(event) => {
               event.preventDefault();
               if (importBusy) return;
-              if (step === 0 && !validBrief) return;
-              if (step === 1 && !validLook) return;
-              if (step < 2) {
-                goStep(step + 1);
+              if (step === 0) {
+                advanceBrief();
+                return;
+              }
+              if (step === 1) {
+                if (validLook) goStep(2);
                 return;
               }
               void submit();
@@ -849,153 +1043,235 @@ function CreateWizardInner({
             className="glass-card scroll-mt-40 rounded-2xl p-5 pb-24 md:p-7"
           >
             {step === 0 && (
-              <div key={`brief-${step}`} className="animate-in space-y-7">
-                <div>
-                  <p className="mb-3 text-[11px] font-semibold uppercase tracking-widest text-white/35">
-                    What are we making?
-                  </p>
-                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                    {VERTICALS.map((option) => {
-                      const selected = vertical === option.value;
-                      const Glyph = option.glyph;
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => chooseVertical(option.value)}
-                          className={cn(
-                            "group relative rounded-2xl border p-4 text-left transition-all",
-                            selected
-                              ? "border-amber-400/50 bg-amber-500/10 shadow-[0_8px_30px_rgba(245,158,11,0.12)]"
-                              : "border-white/8 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
-                          )}
+              <div className="space-y-6">
+                {briefStage > 0 && (
+                  <BriefAnswers
+                    stage={briefStage}
+                    vertical={vertical}
+                    sourceUrl={sourceUrl}
+                    businessName={businessName}
+                    headline={headline}
+                    details={details}
+                    onEdit={goBriefStage}
+                  />
+                )}
+
+                {briefStage < 4 ? (
+                  <>
+                    <BriefProgress stage={briefStage} />
+                    <div key={`brief-stage-${briefStage}`} className="animate-in">
+                      {briefStage === 0 && (
+                        <BriefQuestion
+                          title="What are you promoting?"
+                          body="Choose the closest fit. This shapes the visual direction, not the facts in your ad."
                         >
-                          {selected && (
-                            <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-black">
-                              <Check className="h-3 w-3" strokeWidth={3} />
-                            </span>
-                          )}
-                          <Glyph
-                            className={cn(
-                              "mb-4 h-7 w-7",
-                              selected ? "text-amber-300" : "text-white/40"
-                            )}
-                          />
-                          <p className="font-display text-sm font-semibold text-white">
-                            {option.title}
-                          </p>
-                          <p className="mt-1 text-xs leading-relaxed text-white/35 line-clamp-2">
-                            {option.copy}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                          <div className="space-y-6">
+                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                              {VERTICALS.map((option) => {
+                                const selected = vertical === option.value;
+                                const Glyph = option.glyph;
+                                return (
+                                  <button
+                                    key={option.value}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() => chooseVertical(option.value)}
+                                    className={cn(
+                                      "group relative min-h-[150px] rounded-2xl border p-4 text-left transition-all touch-target",
+                                      selected
+                                        ? "border-amber-400/50 bg-amber-500/10 shadow-[0_8px_30px_rgba(245,158,11,0.12)]"
+                                        : "border-white/8 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
+                                    )}
+                                  >
+                                    {selected && (
+                                      <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-black">
+                                        <Check className="h-3 w-3" strokeWidth={3} />
+                                      </span>
+                                    )}
+                                    <Glyph
+                                      className={cn(
+                                        "mb-4 h-7 w-7",
+                                        selected ? "text-amber-300" : "text-white/40"
+                                      )}
+                                    />
+                                    <p className="font-display text-sm font-semibold text-white">
+                                      {option.title}
+                                    </p>
+                                    <p className="mt-1 text-xs leading-relaxed text-white/40">
+                                      {option.copy}
+                                    </p>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <UrlImport
+                              key={`${importReset}:${vertical}`}
+                              value={sourceUrl}
+                              onChange={setSourceUrl}
+                              defaultMode={vertical === "company" ? "company" : "product"}
+                              availableSlots={Math.max(0, 3 - photoIds.length)}
+                              onApply={applyImport}
+                              onBusyChange={setImportBusy}
+                            />
+                          </div>
+                        </BriefQuestion>
+                      )}
 
-                <UrlImport
-                  key={`${importReset}:${vertical}`}
-                  value={sourceUrl}
-                  onChange={setSourceUrl}
-                  defaultMode={vertical === "company" ? "company" : "product"}
-                  availableSlots={Math.max(0, 3 - photoIds.length)}
-                  onApply={applyImport}
-                  onBusyChange={setImportBusy}
-                />
+                      {briefStage === 1 && (
+                        <BriefQuestion
+                          title="Who are we speaking as?"
+                          body="Use the name customers recognise. You can edit it before anything is saved."
+                        >
+                          <div className="max-w-[720px]">
+                            <label htmlFor="business-name" className={labelClass}>
+                              Business or brand
+                            </label>
+                            <input
+                              ref={businessRef}
+                              id="business-name"
+                              className={fieldClass}
+                              value={businessName}
+                              onChange={(event) => {
+                                setBusinessName(event.target.value);
+                                setBriefError(null);
+                              }}
+                              placeholder="Kofi's Kitchen"
+                              maxLength={120}
+                              autoComplete="organization"
+                              aria-invalid={Boolean(briefError)}
+                              aria-describedby={briefError ? "brief-error" : undefined}
+                            />
+                          </div>
+                        </BriefQuestion>
+                      )}
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="business-name" className={labelClass}>
-                      Business or brand
-                    </label>
-                    <input
-                      id="business-name"
-                      className={cn(fieldClass, "sm:max-w-[420px]")}
-                      value={businessName}
-                      onChange={(e) => setBusinessName(e.target.value)}
-                      placeholder="Kofi's Kitchen"
-                      maxLength={120}
-                      autoComplete="organization"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="headline" className={labelClass}>
-                      Headline on the ad
-                    </label>
-                    <input
-                      id="headline"
-                      className={cn(fieldClass, "sm:max-w-[420px]")}
-                      value={headline}
-                      onChange={(e) => setHeadline(e.target.value)}
-                      placeholder="Jollof Night"
-                      maxLength={60}
-                    />
-                  </div>
-                </div>
+                      {briefStage === 2 && (
+                        <BriefQuestion
+                          title="What is the one big message?"
+                          body="Write the short headline people should remember. The agent uses it as the campaign goal."
+                        >
+                          <div className="max-w-[720px]">
+                            <label htmlFor="headline" className={labelClass}>
+                              Headline on the ad
+                            </label>
+                            <input
+                              ref={headlineRef}
+                              id="headline"
+                              className={fieldClass}
+                              value={headline}
+                              onChange={(event) => {
+                                setHeadline(event.target.value);
+                                setBriefError(null);
+                              }}
+                              placeholder="Jollof Night"
+                              maxLength={60}
+                              aria-invalid={Boolean(briefError)}
+                              aria-describedby={briefError ? "brief-error" : undefined}
+                            />
+                          </div>
+                        </BriefQuestion>
+                      )}
 
-                <div className="max-w-[720px]">
-                  <label htmlFor="details" className={labelClass}>
-                    Tell the agent what you are selling
-                  </label>
-                  <textarea
-                    id="details"
-                    className={cn(fieldClass, "min-h-[120px] resize-y")}
-                    value={details}
-                    onChange={(e) => setDetails(e.target.value)}
-                    placeholder="Friday jollof night at Kofi's Kitchen, Osu. GH¢45 a plate, free delivery over GH¢150. Book on WhatsApp before 6pm."
-                    maxLength={800}
-                  />
-                  <div className="mt-2 flex items-center justify-between gap-3">
-                    <p className="text-xs text-white/50">
-                      Facts only — the agent never invents a price or a claim.
-                    </p>
-                    <span className="text-xs tabular-nums text-white/40">
-                      {details.length}/800
-                    </span>
-                  </div>
-                  <BriefAssist
-                    context={assistantContext}
-                    onHeadline={setHeadline}
-                    onDetails={setDetails}
-                  />
-                </div>
+                      {briefStage === 3 && (
+                        <BriefQuestion
+                          title="Give the ad something true to say."
+                          body="Add the product, offer, place or event details. Facts only — the agent never invents a price or claim."
+                        >
+                          <div className="max-w-[720px]">
+                            <label htmlFor="details" className={labelClass}>
+                              What are you selling or announcing?
+                            </label>
+                            <textarea
+                              ref={detailsRef}
+                              id="details"
+                              className={cn(fieldClass, "min-h-[140px] resize-y")}
+                              value={details}
+                              onChange={(event) => {
+                                setDetails(event.target.value);
+                                setBriefError(null);
+                              }}
+                              placeholder="Friday jollof night at Kofi's Kitchen, Osu. GH¢45 a plate, free delivery over GH¢150. Book on WhatsApp before 6pm."
+                              maxLength={800}
+                              aria-invalid={Boolean(briefError)}
+                              aria-describedby={briefError ? "brief-error" : undefined}
+                            />
+                            <div className="mt-2 flex items-center justify-between gap-3">
+                              <p className="text-xs text-white/45">
+                                A specific detail makes a stronger ad.
+                              </p>
+                              <span className="text-xs tabular-nums text-white/40">
+                                {details.length}/800
+                              </span>
+                            </div>
+                            <BriefAssist
+                              context={assistantContext}
+                              onHeadline={setHeadline}
+                              onDetails={setDetails}
+                            />
+                          </div>
+                        </BriefQuestion>
+                      )}
 
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div>
-                    <label htmlFor="price-label" className={labelClass}>
-                      Price / offer
-                    </label>
-                    <input
-                      id="price-label"
-                      className={cn(fieldClass, "max-w-[240px]")}
-                      value={priceLabel}
-                      onChange={(e) => setPriceLabel(e.target.value)}
-                      placeholder="GH¢45 a plate"
-                      maxLength={40}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="offer-label" className={labelClass}>
-                      Sticker
-                    </label>
-                    <input
-                      id="offer-label"
-                      className={cn(fieldClass, "max-w-[240px]")}
-                      value={offerLabel}
-                      onChange={(e) => setOfferLabel(e.target.value)}
-                      placeholder="FRI 7PM"
-                      maxLength={24}
-                    />
-                  </div>
-                  <div className="flex items-end">
-                    <p className="pb-3 text-xs leading-relaxed text-white/45">
+                      {briefError && (
+                        <p id="brief-error" role="alert" className="mt-3 text-sm text-rose-300">
+                          {briefError}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="animate-in space-y-7">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-widest text-teal-300">
+                        Brief complete
+                      </p>
+                      <h2 className="mt-2 font-display text-2xl font-semibold text-white">
+                        Make the plan yours.
+                      </h2>
+                      <p className="mt-2 max-w-xl text-sm leading-relaxed text-white/50">
+                        Add an optional price, sticker or reference photos. Next, you will choose the look and approve the price.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="price-label" className={labelClass}>
+                          Price / offer <span className="font-normal text-white/30">· optional</span>
+                        </label>
+                        <input
+                          id="price-label"
+                          className={cn(fieldClass, "sm:max-w-[300px]")}
+                          value={priceLabel}
+                          onChange={(event) => setPriceLabel(event.target.value)}
+                          placeholder="GH¢45 a plate"
+                          maxLength={40}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="offer-label" className={labelClass}>
+                          Sticker <span className="font-normal text-white/30">· optional</span>
+                        </label>
+                        <input
+                          id="offer-label"
+                          className={cn(fieldClass, "sm:max-w-[300px]")}
+                          value={offerLabel}
+                          onChange={(event) => setOfferLabel(event.target.value)}
+                          placeholder="FRI 7PM"
+                          maxLength={24}
+                        />
+                      </div>
+                    </div>
+                    <p className="-mt-4 text-xs leading-relaxed text-white/45">
                       Both are drawn by code, so they stay legible at every size.
                     </p>
-                  </div>
-                </div>
 
-                <PhotoPicker selected={photoIds} onChange={setPhotoIds} revision={photoRevision} />
+                    <PhotoPicker
+                      selected={photoIds}
+                      onChange={setPhotoIds}
+                      revision={photoRevision}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -1581,6 +1857,116 @@ function CreateWizardInner({
                     : `You have ${balance} credits. The plan fits.`}
                 </div>
 
+                <section className="rounded-2xl border border-white/10 bg-white/[0.025] p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/20 bg-amber-500/[0.08] text-amber-300">
+                        <CalendarDays className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <h2 className="font-display text-sm font-semibold text-white">
+                          Calendar slot <span className="font-normal text-white/35">· optional</span>
+                        </h2>
+                        <p className="mt-0.5 text-xs text-white/40">
+                          Save now and schedule later, or choose a time here.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (scheduleDate) {
+                          setScheduleDate(null);
+                        } else {
+                          const tomorrow = new Date();
+                          tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+                          setScheduleDate(tomorrow.toISOString().slice(0, 10));
+                          setScheduleTime("09:00");
+                        }
+                        setError(null);
+                      }}
+                      className="touch-target inline-flex min-h-[44px] items-center justify-center rounded-xl border border-amber-400/25 px-3 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-400/50"
+                    >
+                      {scheduleDate ? "Remove calendar slot" : "Add to calendar"}
+                    </button>
+                  </div>
+
+                  {scheduleDate && (
+                    <div className="mt-5 space-y-4 border-t border-white/6 pt-5">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="schedule-date" className={labelClass}>
+                            Date
+                          </label>
+                          <input
+                            id="schedule-date"
+                            type="date"
+                            value={scheduleDate}
+                            onChange={(event) => {
+                              setScheduleDate(event.target.value);
+                              setError(null);
+                            }}
+                            className={cn(fieldClass, "[color-scheme:dark]")}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="schedule-time" className={labelClass}>
+                            Time <span className="font-normal text-white/30">· Ghana time</span>
+                          </label>
+                          <input
+                            id="schedule-time"
+                            type="time"
+                            value={scheduleTime}
+                            onChange={(event) => {
+                              setScheduleTime(event.target.value);
+                              setError(null);
+                            }}
+                            className={cn(fieldClass, "[color-scheme:dark]")}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-white/40">
+                          Channel
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {SCHEDULE_CHANNELS.map((channel) => {
+                            const Icon = CHANNEL_ICON[channel];
+                            const selected = scheduleChannel === channel;
+                            return (
+                              <button
+                                key={channel}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => setScheduleChannel(channel)}
+                                className={cn(
+                                  "touch-target inline-flex min-h-[44px] items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors",
+                                  selected
+                                    ? "border-amber-400/45 bg-amber-500/10 text-amber-200"
+                                    : "border-white/10 text-white/50 hover:border-white/25 hover:text-white/80"
+                                )}
+                              >
+                                <Icon className="h-3.5 w-3.5" />
+                                {CHANNEL_LABEL[channel]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {scheduledWhen && (
+                        <p className="rounded-xl border border-teal-400/15 bg-teal-500/[0.05] px-3 py-2.5 text-sm text-teal-100/75">
+                          {formatDay(scheduledWhen.toISOString())} · {formatTime(scheduledWhen.toISOString())} · {CHANNEL_LABEL[scheduleChannel]}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <p className="mt-3 text-xs leading-relaxed text-white/40">
+                    This plans the post only. It does not publish or start generation.
+                  </p>
+                </section>
+
                 {error && <div className={formErrorClass}>{error}</div>}
               </div>
             )}
@@ -1588,10 +1974,14 @@ function CreateWizardInner({
             {/* On a phone this bar is pinned to the bottom edge so Back and
                 Continue stay under the thumb while the brief scrolls above it. */}
             <div className="mt-7 flex items-center justify-between gap-3 border-t border-white/5 pt-5 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-30 max-sm:mt-0 max-sm:border-white/10 max-sm:bg-[#060810]/95 max-sm:px-4 max-sm:pb-[calc(0.85rem_+_env(safe-area-inset-bottom))] max-sm:pt-3 max-sm:pr-[5.25rem] max-sm:backdrop-blur-xl max-sm:shadow-[0_-14px_34px_rgba(0,0,0,0.55)]">
-              {step > 0 ? (
+              {step > 0 || briefStage > 0 ? (
                 <button
                   type="button"
-                  onClick={() => goStep(step - 1)}
+                  onClick={() =>
+                    step > 0
+                      ? goStep(step - 1)
+                      : goBriefStage(Math.max(0, briefStage - 1))
+                  }
                   className="inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-white/45 transition-colors hover:text-white/80 touch-target"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -1604,10 +1994,14 @@ function CreateWizardInner({
               {step < 2 ? (
                 <button
                   type="submit"
-                  disabled={step === 0 ? !validBrief || importBusy : !validLook}
+                  disabled={step === 0 ? importBusy : !validLook}
                   className="btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 touch-target"
                 >
-                  Continue
+                  {step === 0
+                    ? briefStage > 0 && briefStage < 4 && validBrief
+                      ? "Done editing"
+                      : BRIEF_ACTIONS[briefStage]
+                    : "Continue to review"}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               ) : (
@@ -1624,7 +2018,7 @@ function CreateWizardInner({
                   ) : (
                     <>
                       <Sparkles className="h-4 w-4" />
-                      Save the plan
+                      {scheduleDate ? "Save & schedule" : "Save the plan"}
                     </>
                   )}
                 </button>
@@ -1731,5 +2125,159 @@ function Stepper({
         );
       })}
     </ol>
+  );
+}
+
+function BriefProgress({ stage }: { stage: number }) {
+  const current = Math.min(Math.max(stage, 0), BRIEF_LABELS.length - 1);
+  const progress = ((current + 1) / BRIEF_LABELS.length) * 100;
+
+  return (
+    <div
+      className="mb-5"
+      role="progressbar"
+      aria-label="Brief progress"
+      aria-valuemin={1}
+      aria-valuemax={BRIEF_LABELS.length}
+      aria-valuenow={current + 1}
+      aria-valuetext={`${BRIEF_LABELS[current]}, ${current + 1} of ${BRIEF_LABELS.length}`}
+    >
+      <div className="flex items-center justify-between gap-3 text-[11px]">
+        <span className="font-semibold uppercase tracking-widest text-amber-200/80">
+          {BRIEF_LABELS[current]}
+        </span>
+        <span className="shrink-0 tabular-nums text-white/40">
+          {current + 1} of {BRIEF_LABELS.length}
+        </span>
+      </div>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/8">
+        <div
+          className="h-full rounded-full bg-gradient-to-r from-amber-400 to-teal-300 transition-[width] duration-300 motion-reduce:transition-none"
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function BriefQuestion({
+  title,
+  body,
+  children,
+}: {
+  title: string;
+  body: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby="brief-question-title">
+      <h2
+        id="brief-question-title"
+        className="font-display text-2xl font-semibold leading-tight tracking-tight text-white md:text-3xl"
+      >
+        {title}
+      </h2>
+      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/50">
+        {body}
+      </p>
+      <div className="mt-6">{children}</div>
+    </section>
+  );
+}
+
+function BriefAnswers({
+  stage,
+  vertical,
+  sourceUrl,
+  businessName,
+  headline,
+  details,
+  onEdit,
+}: {
+  stage: number;
+  vertical: Vertical;
+  sourceUrl: string;
+  businessName: string;
+  headline: string;
+  details: string;
+  onEdit: (stage: number) => void;
+}) {
+  const direction = VERTICALS.find((item) => item.value === vertical)?.title;
+
+  return (
+    <section className="mb-7 rounded-2xl border border-white/8 bg-white/[0.025] px-4 py-3 md:px-5">
+      <div className="flex items-center gap-2 border-b border-white/6 pb-3">
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-teal-400/15 text-teal-300">
+          <Check className="h-3 w-3" strokeWidth={3} />
+        </span>
+        <h2 className="text-xs font-semibold uppercase tracking-widest text-white/55">
+          {stage === 4 ? "Brief complete" : "Your answers"}
+        </h2>
+      </div>
+      <dl className="divide-y divide-white/6">
+        <BriefAnswerRow
+          label="Direction"
+          value={direction ?? vertical}
+          onEdit={() => onEdit(0)}
+        />
+        {sourceUrl.trim() && stage !== 0 && (
+          <BriefAnswerRow
+            label="Source"
+            value={sourceUrl}
+            onEdit={() => onEdit(0)}
+          />
+        )}
+        {businessName.trim() && stage !== 1 && (
+          <BriefAnswerRow
+            label="Business"
+            value={businessName}
+            onEdit={() => onEdit(1)}
+          />
+        )}
+        {headline.trim() && stage !== 2 && (
+          <BriefAnswerRow
+            label="Message"
+            value={headline}
+            onEdit={() => onEdit(2)}
+          />
+        )}
+        {details.trim() && stage !== 3 && (
+          <BriefAnswerRow
+            label="Details"
+            value={details}
+            onEdit={() => onEdit(3)}
+          />
+        )}
+      </dl>
+    </section>
+  );
+}
+
+function BriefAnswerRow({
+  label,
+  value,
+  onEdit,
+}: {
+  label: string;
+  value: string;
+  onEdit: () => void;
+}) {
+  return (
+    <div className="flex items-start gap-3 py-3 first:pt-4 last:pb-4">
+      <dt className="w-16 shrink-0 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/35 sm:w-20">
+        {label}
+      </dt>
+      <dd className="min-w-0 flex-1 whitespace-pre-line break-words pt-0.5 text-sm leading-relaxed text-white/75">
+        {value}
+      </dd>
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label={`Edit ${label.toLowerCase()}`}
+        className="-my-2 min-h-[44px] shrink-0 px-1 text-xs font-medium text-amber-200/70 transition-colors hover:text-amber-200"
+      >
+        Edit
+      </button>
+    </div>
   );
 }

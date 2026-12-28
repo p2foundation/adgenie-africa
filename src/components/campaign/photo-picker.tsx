@@ -1,7 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Camera, Check, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  Check,
+  GripVertical,
+  Loader2,
+  ShieldCheck,
+  Trash2,
+  UploadCloud,
+} from "lucide-react";
 import {
   PHOTO_ID_PATTERN,
   PHOTO_KIND_HINTS,
@@ -72,7 +82,11 @@ export function PhotoPicker({
   const [personLabel, setPersonLabel] = useState("");
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [dropActive, setDropActive] = useState(false);
+  const [draggingPhoto, setDraggingPhoto] = useState<string | null>(null);
+  const [dragOverPhoto, setDragOverPhoto] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dropDepth = useRef(0);
 
   useEffect(() => {
     let alive = true;
@@ -106,6 +120,7 @@ export function PhotoPicker({
   }
 
   function startUpload() {
+    if (uploading) return;
     if (kind === "person" && !consent) {
       setError("Tick the consent box before uploading a photo of a person.");
       return;
@@ -114,10 +129,10 @@ export function PhotoPicker({
     inputRef.current?.click();
   }
 
-  async function upload(file: File) {
-    const compressed = await compressImage(file);
-    if (compressed.size > PHOTO_MAX_BYTES) {
-      setError("That photo is over 5 MB. A normal phone photo is plenty.");
+  async function upload(files: File[]) {
+    if (files.length === 0 || uploading) return;
+    if (kind === "person" && !consent) {
+      setError("Tick the consent box before uploading a photo of a person.");
       return;
     }
 
@@ -130,24 +145,91 @@ export function PhotoPicker({
 
     setUploading(true);
     setError(null);
+    const nextSelected = [...selected];
+    const errors: string[] = [];
+    let uploaded = 0;
     try {
-      const asset = await apiUpload<AssetSummary>(`/assets?${params.toString()}`, compressed);
-      setItems((current) => [asset, ...current]);
-      if (selected.length < max) onChange([...selected, asset.id]);
-      if (kind === "person") {
+      for (const file of files) {
+        try {
+          const supported =
+            ["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+            (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name));
+          if (!supported) {
+            errors.push(`${file.name}: choose a JPG, PNG or WEBP image.`);
+            continue;
+          }
+
+          const compressed = await compressImage(file);
+          if (compressed.size > PHOTO_MAX_BYTES) {
+            errors.push(`${file.name}: the compressed photo is still over 5 MB.`);
+            continue;
+          }
+
+          const asset = await apiUpload<AssetSummary>(
+            `/assets?${params.toString()}`,
+            compressed
+          );
+          uploaded += 1;
+          setItems((current) => [asset, ...current]);
+          if (!nextSelected.includes(asset.id) && nextSelected.length < max) {
+            nextSelected.push(asset.id);
+          }
+        } catch (err) {
+          errors.push(
+            err instanceof ApiError
+              ? `${file.name}: ${err.message}`
+              : `${file.name}: upload failed. Check your connection and try again.`
+          );
+        }
+      }
+
+      if (nextSelected.length !== selected.length) onChange(nextSelected);
+      if (uploaded > 0 && kind === "person") {
         setConsent(false);
         setPersonLabel("");
       }
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "That upload did not go through. Check your connection and try again."
-      );
+      if (errors.length > 0) setError(errors.join(" "));
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = "";
     }
+  }
+
+  function handleFileDrag(event: DragEvent<HTMLDivElement>, entering: boolean) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.dataTransfer.dropEffect = "copy";
+    dropDepth.current = Math.max(0, dropDepth.current + (entering ? 1 : -1));
+    setDropActive(entering || dropDepth.current > 0);
+  }
+
+  function handleFileDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    dropDepth.current = 0;
+    setDropActive(false);
+    void upload(Array.from(event.dataTransfer.files));
+  }
+
+  function reorderPhoto(sourceId: string, targetId: string) {
+    if (sourceId === targetId) return;
+    const next = [...selected];
+    const from = next.indexOf(sourceId);
+    const to = next.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    next.splice(from, 1);
+    next.splice(to, 0, sourceId);
+    onChange(next);
+  }
+
+  function movePhoto(id: string, to: number) {
+    const next = [...selected];
+    const from = next.indexOf(id);
+    if (from < 0 || to < 0 || to >= next.length) return;
+    next.splice(from, 1);
+    next.splice(to, 0, id);
+    onChange(next);
   }
 
   async function remove(id: string) {
@@ -169,6 +251,9 @@ export function PhotoPicker({
   }
 
   const usable = selected.filter((id) => PHOTO_ID_PATTERN.test(id));
+  const orderedItems = usable
+    .map((id) => items.find((item) => item.id === id))
+    .filter((item): item is AssetSummary => Boolean(item));
 
   return (
     <section className="rounded-2xl border border-white/8 bg-[linear-gradient(150deg,rgba(255,255,255,0.045),rgba(255,255,255,0.01))] p-4 md:p-5">
@@ -255,13 +340,148 @@ export function PhotoPicker({
         ref={inputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
+        multiple
         className="hidden"
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) void upload(file);
+          const files = Array.from(event.target.files ?? []);
+          if (files.length > 0) void upload(files);
           else if (inputRef.current) inputRef.current.value = "";
         }}
       />
+
+      <div
+        onDragEnter={(event) => handleFileDrag(event, true)}
+        onDragOver={(event) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }}
+        onDragLeave={(event) => handleFileDrag(event, false)}
+        onDrop={handleFileDrop}
+        className={cn(
+          "mt-4 rounded-xl border border-dashed transition-colors",
+          dropActive
+            ? "border-amber-300 bg-amber-400/10"
+            : "border-white/15 bg-white/[0.02] hover:border-amber-400/40"
+        )}
+      >
+        <button
+          type="button"
+          onClick={startUpload}
+          disabled={uploading}
+          className="flex min-h-[112px] w-full flex-col items-center justify-center gap-1.5 rounded-xl px-4 py-4 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:cursor-wait"
+        >
+          {uploading ? (
+            <Loader2 className="mb-1 h-6 w-6 animate-spin text-amber-300" />
+          ) : (
+            <UploadCloud
+              className={cn(
+                "mb-1 h-6 w-6",
+                dropActive ? "text-amber-200" : "text-amber-300/80"
+              )}
+            />
+          )}
+          <span className="text-xs font-semibold text-white/75">
+            {uploading
+              ? "Uploading photos…"
+              : dropActive
+                ? `Drop to add ${PHOTO_KIND_LABELS[kind].toLowerCase()} photos`
+                : `Drag & drop ${PHOTO_KIND_LABELS[kind].toLowerCase()} photos here`}
+          </span>
+          <span className="text-[10px] leading-relaxed text-white/35">
+            or browse your device · select more than one at a time
+          </span>
+        </button>
+      </div>
+
+      {orderedItems.length > 0 && (
+        <div className="mt-4 rounded-xl border border-white/8 bg-black/10 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-white/45">
+              Reference order
+            </p>
+            <p className="text-[10px] text-white/30">
+              Drag to reorder, or use the arrows
+            </p>
+          </div>
+          <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+            {orderedItems.map((item, index) => {
+              const label = PHOTO_KIND_LABELS[item.kind];
+              return (
+                <div
+                  key={item.id}
+                  draggable
+                  role="group"
+                  aria-label={`Reference ${index + 1}: ${label.toLowerCase()} photo`}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", item.id);
+                    setDraggingPhoto(item.id);
+                  }}
+                  onDragOver={(event) => {
+                    if (!draggingPhoto) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    setDragOverPhoto(item.id);
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const source = draggingPhoto ?? event.dataTransfer.getData("text/plain");
+                    reorderPhoto(source, item.id);
+                    setDraggingPhoto(null);
+                    setDragOverPhoto(null);
+                  }}
+                  onDragEnd={() => {
+                    setDraggingPhoto(null);
+                    setDragOverPhoto(null);
+                  }}
+                  className={cn(
+                    "min-w-0 cursor-grab rounded-lg transition-all active:cursor-grabbing",
+                    draggingPhoto === item.id && "opacity-45",
+                    dragOverPhoto === item.id &&
+                      draggingPhoto !== item.id &&
+                      "ring-2 ring-amber-300/70"
+                  )}
+                >
+                  <div className="relative aspect-[4/3] overflow-hidden rounded-lg border border-white/10 bg-white/5">
+                    <AssetImage
+                      assetId={item.id}
+                      alt={item.personLabel ?? `${label} photo`}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute left-1 top-1 flex items-center gap-0.5 rounded-md bg-black/70 px-1.5 py-1 text-[10px] font-semibold text-amber-200 backdrop-blur">
+                      <GripVertical className="h-3 w-3" />
+                      {index + 1}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-center">
+                    <button
+                      type="button"
+                      aria-label={`Move reference ${index + 1} left`}
+                      disabled={index === 0}
+                      onClick={() => movePhoto(item.id, index - 1)}
+                      className="flex h-11 w-11 items-center justify-center text-white/50 hover:text-amber-200 disabled:opacity-20"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move reference ${index + 1} right`}
+                      disabled={index === orderedItems.length - 1}
+                      onClick={() => movePhoto(item.id, index + 1)}
+                      className="flex h-11 w-11 items-center justify-center text-white/50 hover:text-amber-200 disabled:opacity-20"
+                    >
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-[10px] leading-relaxed text-white/30">
+            The first photo is the lead reference for the agent.
+          </p>
+        </div>
+      )}
 
       {loading ? (
         <div className="mt-4 flex items-center gap-2 text-xs text-white/30">
@@ -321,24 +541,6 @@ export function PhotoPicker({
             );
           })}
 
-          <button
-            type="button"
-            onClick={startUpload}
-            disabled={uploading}
-            className={cn(
-              "flex aspect-square flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-white/[0.02] text-white/35 transition-all hover:border-amber-400/40 hover:bg-amber-500/[0.04] hover:text-amber-200/80 disabled:cursor-wait",
-              items.length === 0 && "col-span-3 aspect-[3/1]"
-            )}
-          >
-            {uploading ? (
-              <Loader2 className="h-5 w-5 animate-spin text-amber-300" />
-            ) : (
-              <Plus className="h-5 w-5" />
-            )}
-            <span className="text-[10px] font-semibold uppercase tracking-wider">
-              {uploading ? "Uploading…" : `Add ${PHOTO_KIND_LABELS[kind].toLowerCase()}`}
-            </span>
-          </button>
         </div>
       )}
 

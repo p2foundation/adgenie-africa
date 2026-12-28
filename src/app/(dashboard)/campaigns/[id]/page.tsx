@@ -98,10 +98,12 @@ const FIT_DOT: Record<FitLevel, string> = {
 
 export default async function CampaignPlanPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ calendar?: string }>;
 }) {
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   // A 404 from the API is a genuinely missing campaign; a 401 (null) is a dead
   // session. notFound() on the 401 would race the layout's redirect in the
   // flight stream, which Next 16 mishandles — redirect instead.
@@ -221,6 +223,45 @@ export default async function CampaignPlanPage({
           </span>
         </div>
       </div>
+
+      {query.calendar === "added" && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-2xl border border-teal-400/20 bg-teal-500/[0.07] p-4 text-sm text-teal-100 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="flex items-start gap-2.5 leading-relaxed">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-teal-300" />
+            Your plan and calendar slot are saved. Nothing will publish automatically.
+          </p>
+          <Link
+            href={`/calendar?month=${calendarMonth}`}
+            className="touch-target inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-teal-300/25 px-3 text-xs font-semibold text-teal-200 transition-colors hover:bg-teal-400/10"
+          >
+            Open calendar
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
+
+      {query.calendar === "failed" && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-rose-400/25 bg-rose-500/[0.07] p-4 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="flex items-start gap-2.5 leading-relaxed">
+            <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+            Your plan is saved, but its calendar slot could not be added. Schedule
+            it here without creating the plan again.
+          </p>
+          <Link
+            href={`/calendar?month=${calendarMonth}`}
+            className="touch-target inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-rose-300/25 px-3 text-xs font-semibold text-rose-200 transition-colors hover:bg-rose-400/10"
+          >
+            Schedule this plan
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-5">

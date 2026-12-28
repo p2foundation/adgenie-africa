@@ -32,6 +32,7 @@ import {
   MessageCircle,
   Music2,
   Plus,
+  RefreshCw,
   Sparkles,
   X,
 } from "lucide-react";
@@ -392,8 +393,10 @@ export function CalendarView({
 
   const refresh = useCallback(async () => {
     const range = view === "week" ? weekRange(week) : gridRange(month);
+    setLoading(true);
     try {
       setData(await fetchRange(range.from, range.to));
+      return true;
     } catch (err) {
       flash(
         err instanceof ApiError
@@ -401,8 +404,15 @@ export function CalendarView({
           : "The calendar could not refresh.",
         "err"
       );
+      return false;
+    } finally {
+      setLoading(false);
     }
   }, [view, week, month, fetchRange, flash]);
+
+  const refreshPage = useCallback(async () => {
+    if (await refresh()) router.refresh();
+  }, [refresh, router]);
 
   const step = useCallback(
     (delta: number) => {
@@ -475,6 +485,11 @@ export function CalendarView({
       flash("Pick a valid day and time first.", "err");
       return;
     }
+    const nextStatus = status ?? editor.status;
+    if (nextStatus === "scheduled" && when.getTime() <= Date.now()) {
+      flash("Choose a future time, or mark a past post as posted or skipped.", "err");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -484,9 +499,10 @@ export function CalendarView({
           scheduled_at: when.toISOString(),
           channel: editor.channel,
           note: editor.note,
-          status: status ?? editor.status,
+          status: nextStatus,
         },
       });
+      router.refresh();
       const targetDay = when.toISOString().slice(0, 10);
       setEditor(null);
       setDayOpen(null);
@@ -525,6 +541,7 @@ export function CalendarView({
     setSaving(true);
     try {
       await api(`/campaigns/${editor.item.id}/schedule`, { method: "DELETE" });
+      router.refresh();
       setEditor(null);
       setDayOpen(null);
       flash("Back on the bench — the plan is still in your library.");
@@ -551,6 +568,12 @@ export function CalendarView({
 
     const time = schedule.scheduledAt.slice(11, 16);
     const iso = `${targetDay}T${time}:00.000Z`;
+    if (schedule.status === "scheduled" && new Date(iso).getTime() <= Date.now()) {
+      flash("Move scheduled posts to a future time.", "err");
+      setDragId(null);
+      setDropDay(null);
+      return;
+    }
     setMovingId(item.id);
     setDropDay(null);
     try {
@@ -563,6 +586,7 @@ export function CalendarView({
           status: schedule.status,
         },
       });
+      router.refresh();
       setSelectedDay(targetDay);
       flash(`Moved to ${formatDay(iso)}, ${formatTime(iso)}.`);
       await refresh();
@@ -739,6 +763,17 @@ export function CalendarView({
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => void refreshPage()}
+              disabled={loading || saving}
+              aria-label="Refresh calendar"
+              title="Refresh calendar"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-white/8 text-white/45 transition-colors before:absolute before:-inset-1 before:content-[''] hover:border-white/20 hover:text-white disabled:opacity-40"
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+            </button>
 
             <button
               type="button"
